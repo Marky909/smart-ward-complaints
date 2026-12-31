@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using SmartWard.Data;
 using SmartWard.Models;
 
@@ -17,7 +18,8 @@ public record StaffUserSummary(
 
 public class AdminService(
     IDbContextFactory<ApplicationDbContext> dbFactory,
-    UserManager<ApplicationUser> userManager)
+    UserManager<ApplicationUser> userManager,
+    IMemoryCache cache)
 {
     public async Task<List<ComplaintCategory>> GetAllCategoriesAsync()
     {
@@ -53,6 +55,7 @@ public class AdminService(
         }
 
         await db.SaveChangesAsync();
+        cache.Remove(CacheKeys.ActiveCategories);
     }
 
     public async Task<List<Helpline>> GetAllHelplinesAsync()
@@ -97,6 +100,8 @@ public class AdminService(
         }
 
         await db.SaveChangesAsync();
+        cache.Remove(CacheKeys.ActiveHelplinesAll);
+        cache.Remove(CacheKeys.ActiveHelplinesQuick);
     }
 
     public async Task DeleteHelplineAsync(int id)
@@ -107,6 +112,8 @@ public class AdminService(
         {
             db.Helplines.Remove(existing);
             await db.SaveChangesAsync();
+            cache.Remove(CacheKeys.ActiveHelplinesAll);
+            cache.Remove(CacheKeys.ActiveHelplinesQuick);
         }
     }
 

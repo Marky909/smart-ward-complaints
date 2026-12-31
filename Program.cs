@@ -1,7 +1,10 @@
 using Microsoft.AspNetCore.Antiforgery;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.DataProtection.KeyManagement;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Microsoft.FluentUI.AspNetCore.Components;
 using Npgsql;
 using SmartWard.Components;
@@ -14,12 +17,14 @@ var builder = WebApplication.CreateBuilder(args);
 static string NormalizePostgresConnectionString(string raw)
 {
     var trimmed = raw.Trim();
+    NpgsqlConnectionStringBuilder csb;
+
     if (trimmed.StartsWith("postgresql://", StringComparison.OrdinalIgnoreCase) ||
         trimmed.StartsWith("postgres://", StringComparison.OrdinalIgnoreCase))
     {
         var uri = new Uri(trimmed);
         var userInfo = uri.UserInfo.Split(':', 2);
-        var csb = new NpgsqlConnectionStringBuilder
+        csb = new NpgsqlConnectionStringBuilder
         {
             Host = uri.Host,
             Port = uri.IsDefaultPort ? 5432 : uri.Port,
@@ -30,10 +35,31 @@ static string NormalizePostgresConnectionString(string raw)
         };
         if (string.IsNullOrWhiteSpace(csb.Database))
             csb.Database = "postgres";
-        return csb.ConnectionString;
+    }
+    else
+    {
+        csb = new NpgsqlConnectionStringBuilder(trimmed);
     }
 
-    return trimmed;
+    // Keep pool tight for Supabase Free tier (Session mode max pool_size = 15 across all instances)
+    // and prune idle connections quickly so slots are freed for other requests/containers.
+    csb.Pooling = true;
+    csb.MinPoolSize = 0;
+    if (csb.MaxPoolSize > 4 || csb.MaxPoolSize <= 0)
+        csb.MaxPoolSize = 3;
+    csb.ConnectionIdleLifetime = 5;
+    csb.ConnectionPruningInterval = 3;
+    csb.Timeout = 25;
+
+    // Supabase Transaction Pooler (port 6543) compatibility
+    if (csb.Port == 6543)
+    {
+        csb.NoResetOnClose = true;
+        csb.Enlist = false;
+        csb.MaxAutoPrepare = 0;
+    }
+
+    return csb.ConnectionString;
 }
 
 var rawConnectionString = builder.Configuration.GetConnectionString("DefaultConnection");
@@ -47,6 +73,18 @@ if (!isDbConfigured)
 }
 
 builder.Services.AddSingleton(new DatabaseStatus(isDbConfigured));
+builder.Services.AddMemoryCache();
+
+// Persist DataProtection keys in Supabase PostgreSQL so login cookies survive Vercel cold starts/restarts.
+builder.Services.AddDataProtection()
+    .SetApplicationName("SmartWard");
+if (isDbConfigured)
+{
+    builder.Services.AddSingleton<IConfigureOptions<KeyManagementOptions>>(sp =>
+        new ConfigurePostgresDataProtectionOptions(
+            connectionString,
+            sp.GetRequiredService<ILogger<PostgresXmlRepository>>()));
+}
 
 builder.Services.AddDbContextFactory<ApplicationDbContext>(options =>
     options.UseNpgsql(connectionString, npgsql =>
@@ -110,6 +148,7 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
 
 var app = builder.Build();
 
+app.Lifetime.ApplicationStopping.Register(NpgsqlConnection.ClearAllPools);
 app.UseForwardedHeaders();
 
 // Seed roles, categories, Nepal helplines, and optional initial admin when DB is configured & reachable.

@@ -1,8 +1,16 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using SmartWard.Data;
 using SmartWard.Models;
 
 namespace SmartWard.Services;
+
+public static class CacheKeys
+{
+    public const string ActiveCategories = "sw:categories:active";
+    public const string ActiveHelplinesAll = "sw:helplines:active:all";
+    public const string ActiveHelplinesQuick = "sw:helplines:active:quick";
+}
 
 public record PendingUpload(string FileName, string ContentType, long SizeBytes, Func<Stream> OpenStream);
 
@@ -18,31 +26,41 @@ public record CreateComplaintRequest(
 public class ComplaintService(
     IDbContextFactory<ApplicationDbContext> dbFactory,
     IMediaStorageService storage,
+    IMemoryCache cache,
     ILogger<ComplaintService> logger)
 {
     public async Task<List<ComplaintCategory>> GetActiveCategoriesAsync()
     {
-        await using var db = await dbFactory.CreateDbContextAsync();
-        return await db.ComplaintCategories
-            .Where(c => c.IsActive)
-            .OrderBy(c => c.DisplayOrder)
-            .ThenBy(c => c.Name)
-            .AsNoTracking()
-            .ToListAsync();
+        return await cache.GetOrCreateAsync(CacheKeys.ActiveCategories, async entry =>
+        {
+            entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(2);
+            await using var db = await dbFactory.CreateDbContextAsync();
+            return await db.ComplaintCategories
+                .Where(c => c.IsActive)
+                .OrderBy(c => c.DisplayOrder)
+                .ThenBy(c => c.Name)
+                .AsNoTracking()
+                .ToListAsync();
+        }) ?? [];
     }
 
     public async Task<List<Helpline>> GetActiveHelplinesAsync(bool quickBarOnly = false)
     {
-        await using var db = await dbFactory.CreateDbContextAsync();
-        var query = db.Helplines.Where(h => h.IsActive);
-        if (quickBarOnly)
-            query = query.Where(h => h.ShowInQuickBar);
+        var key = quickBarOnly ? CacheKeys.ActiveHelplinesQuick : CacheKeys.ActiveHelplinesAll;
+        return await cache.GetOrCreateAsync(key, async entry =>
+        {
+            entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(2);
+            await using var db = await dbFactory.CreateDbContextAsync();
+            var query = db.Helplines.Where(h => h.IsActive);
+            if (quickBarOnly)
+                query = query.Where(h => h.ShowInQuickBar);
 
-        return await query
-            .OrderBy(h => h.DisplayOrder)
-            .ThenBy(h => h.Name)
-            .AsNoTracking()
-            .ToListAsync();
+            return await query
+                .OrderBy(h => h.DisplayOrder)
+                .ThenBy(h => h.Name)
+                .AsNoTracking()
+                .ToListAsync();
+        }) ?? [];
     }
 
     public async Task<Complaint> CreateComplaintAsync(CreateComplaintRequest request, CancellationToken ct = default)
