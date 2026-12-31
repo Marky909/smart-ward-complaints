@@ -1,0 +1,26 @@
+# Build stage — .NET 10 SDK
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+WORKDIR /src
+
+# Copy csproj and restore first for layer caching
+COPY SmartWard.csproj ./
+RUN dotnet restore SmartWard.csproj
+
+# Copy the rest of the source and publish Release output
+COPY . .
+RUN dotnet publish SmartWard.csproj -c Release -o /app/publish --no-restore
+
+# Runtime stage — lightweight ASP.NET Core 10 image
+FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
+WORKDIR /app
+
+ENV ASPNETCORE_ENVIRONMENT=Production
+ENV DOTNET_RUNNING_IN_CONTAINER=true
+ENV PORT=80
+
+COPY --from=build /app/publish .
+
+EXPOSE 80
+
+# Listen on Vercel's PORT env var (defaults to 80)
+ENTRYPOINT ["sh", "-c", "export ASPNETCORE_URLS=http://0.0.0.0:${PORT:-80}; exec dotnet SmartWard.dll"]
