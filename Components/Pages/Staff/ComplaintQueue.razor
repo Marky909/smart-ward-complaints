@@ -1,0 +1,271 @@
+@page "/staff/complaints"
+@rendermode InteractiveServer
+@attribute [Authorize(Roles = AppRoles.StaffPolicies)]
+@inject ComplaintService ComplaintSvc
+@inject AuthenticationStateProvider AuthStateProvider
+
+<PageTitle>Complaint Queue — Staff Portal</PageTitle>
+
+<div class="sw-container">
+    <div class="sw-page-head">
+        <div>
+            <h1>Government Complaint Queue</h1>
+            <p>
+                @if (_isAdmin)
+                {
+                    <span>Administrator view — inspect, assign, reply to, and update progress for all citizen complaints.</span>
+                }
+                else
+                {
+                    <span>Officer view — handle complaints assigned to you or claim unassigned cases from the queue.</span>
+                }
+            </p>
+        </div>
+    </div>
+
+    <div class="sw-card">
+        <div class="sw-tabs">
+            @foreach (var tab in _tabs)
+            {
+                <button type="button"
+                        class="sw-tab @(_filter == tab.Key ? "active" : "")"
+                        @onclick="@(() => SetFilterAsync(tab.Key))">
+                    @tab.Label
+                </button>
+            }
+        </div>
+
+        <div class="sw-grid sw-grid-2" style="gap:0.75rem;">
+            <input type="search"
+                   class="sw-input"
+                   placeholder="Search by tracking code, title, location, or citizen name..."
+                   @bind="_search"
+                   @bind:event="oninput"
+                   @onkeyup="HandleSearchKeyAsync" />
+
+            <div class="sw-row">
+                <select class="sw-select" style="flex:1;" @bind="_categoryId" @bind:after="LoadQueueAsync">
+                    <option value="0">All Categories</option>
+                    @foreach (var cat in _categories)
+                    {
+                        <option value="@cat.Id">@cat.Name</option>
+                    }
+                </select>
+                <button type="button" class="sw-btn sw-btn-primary" @onclick="LoadQueueAsync">Filter</button>
+            </div>
+        </div>
+    </div>
+
+    @if (!string.IsNullOrEmpty(_error))
+    {
+        <div class="sw-alert sw-alert-error sw-mt-2">@_error</div>
+    }
+
+    <div class="sw-card sw-mt-2" style="padding:0;">
+        @if (_loading)
+        {
+            <div style="padding:1.5rem;" class="sw-muted">Loading complaint queue...</div>
+        }
+        else if (_complaints.Count == 0)
+        {
+            <div style="padding:2rem;text-align:center;" class="sw-muted">No complaints match your current filter.</div>
+        }
+        else
+        {
+            <div class="sw-table-wrap sw-desktop-table">
+                <table class="sw-table">
+                    <thead>
+                        <tr>
+                            <th>Code</th>
+                            <th>Complaint</th>
+                            <th>Citizen / Ward</th>
+                            <th>Urgency</th>
+                            <th>Progress</th>
+                            <th>Assigned Officer</th>
+                            <th>Action</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var c in _complaints)
+                        {
+                            <tr>
+                                <td>
+                                    <span class="sw-mono" style="font-weight:700;color:var(--nepal-blue-dark);">@c.TrackingCode</span>
+                                    @if (c.HasUnreadForStaff)
+                                    {
+                                        <div><span class="sw-unread-dot">Unread</span></div>
+                                    }
+                                </td>
+                                <td style="min-width:220px;">
+                                    <div style="font-weight:600;">@c.Title</div>
+                                    <div class="sw-hint">
+                                        @(c.Category?.Name ?? "General") &middot; @c.Location
+                                        @if (c.Attachments.Count > 0)
+                                        {
+                                            <span> &middot; @c.Attachments.Count media</span>
+                                        }
+                                    </div>
+                                </td>
+                                <td>
+                                    <div>@(c.Citizen?.FullName ?? "Unknown")</div>
+                                    <div class="sw-hint">@(c.Citizen?.AddressWard ?? "")</div>
+                                </td>
+                                <td><span class="sw-badge @ComplaintStages.GetUrgencyCss(c.Urgency)">@c.Urgency</span></td>
+                                <td style="min-width:140px;">
+                                    <span class="sw-badge @ComplaintStages.GetBadgeCss(c.ProgressPercent)">@c.ProgressPercent% &middot; @c.StageLabel</span>
+                                    <div class="sw-progress-track sw-mt-1" style="height:6px;">
+                                        <div class="sw-progress-fill @(c.ProgressPercent >= 100 ? "completed" : "")" style="width:@(c.ProgressPercent)%;"></div>
+                                    </div>
+                                </td>
+                                <td>
+                                    @if (c.AssignedOfficer is not null)
+                                    {
+                                        <span>@c.AssignedOfficer.FullName</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="sw-badge stage-submitted">Unassigned</span>
+                                    }
+                                </td>
+                                <td>
+                                    <div class="sw-row">
+                                        <a href="/staff/complaints/@c.Id" class="sw-btn sw-btn-primary sw-btn-sm">Review &amp; Reply</a>
+                                        @if (c.AssignedOfficerId is null)
+                                        {
+                                            <button type="button" class="sw-btn sw-btn-outline sw-btn-sm" @onclick="@(() => ClaimAsync(c.Id))">Claim</button>
+                                        }
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="sw-mobile-cards" style="padding:0.85rem;">
+                @foreach (var c in _complaints)
+                {
+                    <div class="sw-card" style="margin:0;border-left:4px solid @(c.HasUnreadForStaff ? "#f59e0b" : "var(--nepal-blue)");">
+                        <div class="sw-between">
+                            <div class="sw-row">
+                                <span class="sw-mono" style="font-weight:700;color:var(--nepal-blue-dark);">@c.TrackingCode</span>
+                                @if (c.HasUnreadForStaff)
+                                {
+                                    <span class="sw-unread-dot">Unread</span>
+                                }
+                            </div>
+                            <span class="sw-badge @ComplaintStages.GetUrgencyCss(c.Urgency)">@c.Urgency</span>
+                        </div>
+                        <h3 style="margin:0.45rem 0 0.2rem;font-size:1.02rem;">@c.Title</h3>
+                        <div class="sw-hint">
+                            @(c.Citizen?.FullName ?? "Unknown") &middot; @(c.Category?.Name ?? "General")<br />
+                            @c.Location
+                            @if (c.Attachments.Count > 0)
+                            {
+                                <span> &middot; @c.Attachments.Count media</span>
+                            }
+                        </div>
+                        <div class="sw-between sw-mt-1">
+                            <span class="sw-badge @ComplaintStages.GetBadgeCss(c.ProgressPercent)">@c.ProgressPercent% &middot; @c.StageLabel</span>
+                            <span class="sw-hint">@(c.AssignedOfficer?.FullName ?? "Unassigned")</span>
+                        </div>
+                        <div class="sw-progress-track sw-mt-1" style="height:7px;">
+                            <div class="sw-progress-fill @(c.ProgressPercent >= 100 ? "completed" : "")" style="width:@(c.ProgressPercent)%;"></div>
+                        </div>
+                        <div class="sw-actions sw-mt-2">
+                            <a href="/staff/complaints/@c.Id" class="sw-btn sw-btn-primary" style="flex:1;">Review &amp; Reply</a>
+                            @if (c.AssignedOfficerId is null)
+                            {
+                                <button type="button" class="sw-btn sw-btn-outline" @onclick="@(() => ClaimAsync(c.Id))">Claim</button>
+                            }
+                        </div>
+                    </div>
+                }
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    private record FilterTab(string Key, string Label);
+    private static readonly FilterTab[] _tabs =
+    [
+        new("all", "All"),
+        new("mine", "My Assigned"),
+        new("unassigned", "Unassigned"),
+        new("unread", "Unread"),
+        new("open", "In Progress"),
+        new("completed", "Completed")
+    ];
+
+    private List<Complaint> _complaints = [];
+    private List<ComplaintCategory> _categories = [];
+    private string _userId = "";
+    private bool _isAdmin;
+    private string _filter = "all";
+    private string _search = "";
+    private int _categoryId;
+    private bool _loading = true;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var auth = await AuthStateProvider.GetAuthenticationStateAsync();
+        _userId = auth.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
+        _isAdmin = auth.User.IsInRole(AppRoles.Admin);
+
+        try
+        {
+            _categories = await ComplaintSvc.GetActiveCategoriesAsync();
+        }
+        catch { }
+
+        await LoadQueueAsync();
+    }
+
+    private async Task SetFilterAsync(string key)
+    {
+        _filter = key;
+        await LoadQueueAsync();
+    }
+
+    private async Task HandleSearchKeyAsync(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+            await LoadQueueAsync();
+    }
+
+    private async Task LoadQueueAsync()
+    {
+        _loading = true;
+        _error = null;
+        try
+        {
+            _complaints = await ComplaintSvc.GetStaffQueueAsync(_userId, _isAdmin, _filter, _search, _categoryId);
+        }
+        catch (Exception ex)
+        {
+            _error = $"Could not load complaint queue: {ex.Message}";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task ClaimAsync(int complaintId)
+    {
+        _error = null;
+        try
+        {
+            var claimed = await ComplaintSvc.ClaimComplaintAsync(complaintId, _userId);
+            if (!claimed)
+                _error = "This complaint was already claimed by another officer.";
+            await LoadQueueAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+    }
+}

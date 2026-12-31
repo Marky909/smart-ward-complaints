@@ -1,0 +1,166 @@
+@page "/complaints/{Id:int}"
+@rendermode InteractiveServer
+@attribute [Authorize(Roles = AppRoles.Citizen)]
+@inject ComplaintService ComplaintSvc
+@inject AppStateNotifier StateNotifier
+@inject AuthenticationStateProvider AuthStateProvider
+
+<PageTitle>Complaint Details — Smart Ward</PageTitle>
+
+<div class="sw-container">
+    <div class="sw-mb-1">
+        <a href="/complaints" class="sw-btn sw-btn-outline sw-btn-sm">&larr; Back to My Complaints</a>
+    </div>
+
+    @if (_loading)
+    {
+        <div class="sw-card"><p class="sw-muted" style="margin:0;">Loading complaint...</p></div>
+    }
+    else if (_complaint is null)
+    {
+        <div class="sw-card sw-text-center">
+            <h2 style="margin-top:0;">Complaint Not Found</h2>
+            <p class="sw-muted">This complaint does not exist or belongs to another citizen account.</p>
+        </div>
+    }
+    else
+    {
+        <div class="sw-page-head sw-mt-1">
+            <div>
+                <div class="sw-row sw-mb-1">
+                    <span class="sw-mono" style="font-weight:700;color:var(--nepal-blue-dark);font-size:0.95rem;">@_complaint.TrackingCode</span>
+                    <button type="button" class="sw-copy-btn" onclick="window.smartWard.copyText('@_complaint.TrackingCode', this)">Copy</button>
+                    <span class="sw-badge @ComplaintStages.GetUrgencyCss(_complaint.Urgency)">@_complaint.Urgency</span>
+                    <span class="sw-badge stage-planned">@(_complaint.Category?.Name ?? "General")</span>
+                </div>
+                <h1>@_complaint.Title</h1>
+                <p>
+                    Location: <strong>@_complaint.Location</strong> &middot;
+                    Submitted @_complaint.CreatedAt.ToLocalTime().ToString("MMM dd, yyyy h:mm tt")
+                    @if (_complaint.AssignedOfficer is not null)
+                    {
+                        <span> &middot; Assigned to <strong>@_complaint.AssignedOfficer.FullName</strong></span>
+                    }
+                </p>
+            </div>
+        </div>
+
+        @if (!string.IsNullOrEmpty(_error))
+        {
+            <div class="sw-alert sw-alert-error">@_error</div>
+        }
+        @if (!string.IsNullOrEmpty(_success))
+        {
+            <div class="sw-alert sw-alert-success">@_success</div>
+        }
+
+        <div class="sw-detail-grid">
+            <div>
+                <div class="sw-card">
+                    <h3 style="margin:0 0 0.5rem;color:var(--nepal-blue-dark);">Complaint Description</h3>
+                    <p style="margin:0;white-space:pre-wrap;">@_complaint.Description</p>
+                </div>
+
+                <div class="sw-card">
+                    <h3 style="margin:0;color:var(--nepal-blue-dark);">Attached Photos &amp; Videos</h3>
+                    <SmartWard.Components.Shared.MediaGallery Attachments="@_complaint.Attachments.ToList()" />
+                </div>
+
+                <SmartWard.Components.Shared.ProgressTimeline ProgressPercent="@_complaint.ProgressPercent"
+                                                              StageLabel="@_complaint.StageLabel"
+                                                              Messages="@_complaint.Messages.ToList()" />
+            </div>
+
+            <div>
+                <div class="sw-card">
+                    <h3 style="margin:0 0 0.5rem;color:var(--nepal-blue-dark);">Reply to Officer</h3>
+                    @if (_complaint.ProgressPercent >= 100)
+                    {
+                        <div class="sw-alert sw-alert-success" style="margin-bottom:0;">
+                            This complaint is marked <strong>100% Completed</strong>. Replies are now closed. If the issue happens again, please register a new complaint.
+                        </div>
+                    }
+                    else
+                    {
+                        <p class="sw-hint" style="margin-top:0;">Share clarifications, landmark directions, or follow-up notes. You can reply until progress reaches 100%.</p>
+                        <div class="sw-field">
+                            <div class="sw-between">
+                                <label for="citizen-reply">Your Message</label>
+                                <span class="sw-hint">@(_replyText.Length) / 3000</span>
+                            </div>
+                            <textarea id="citizen-reply" class="sw-textarea" rows="4" @bind="_replyText" @bind:event="oninput" maxlength="3000" placeholder="Write your reply here..."></textarea>
+                        </div>
+                        <button type="button" class="sw-btn sw-btn-primary" style="width:100%;" disabled="@_sending" @onclick="SendReplyAsync">
+                            @(_sending ? "Sending..." : "Send Reply")
+                        </button>
+                    }
+                </div>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    private Complaint? _complaint;
+    private string _userId = "";
+    private string _replyText = "";
+    private string? _error;
+    private string? _success;
+    private bool _loading = true;
+    private bool _sending;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var auth = await AuthStateProvider.GetAuthenticationStateAsync();
+        _userId = auth.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            _complaint = await ComplaintSvc.GetComplaintDetailAsync(Id, _userId, isAdmin: false, isOfficer: false);
+            StateNotifier.NotifyUnreadChanged();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task SendReplyAsync()
+    {
+        _error = null;
+        _success = null;
+        if (string.IsNullOrWhiteSpace(_replyText))
+        {
+            _error = "Please type a reply message before sending.";
+            return;
+        }
+
+        _sending = true;
+        try
+        {
+            await ComplaintSvc.AddCitizenReplyAsync(Id, _userId, _replyText);
+            _replyText = "";
+            _success = "Your reply has been sent to the assigned office.";
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _sending = false;
+        }
+    }
+}

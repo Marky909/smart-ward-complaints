@@ -1,0 +1,258 @@
+using Microsoft.AspNetCore.Antiforgery;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.FluentUI.AspNetCore.Components;
+using SmartWard.Components;
+using SmartWard.Data;
+using SmartWard.Models;
+using SmartWard.Services;
+
+var builder = WebApplication.CreateBuilder(args);
+
+var rawConnectionString = builder.Configuration.GetConnectionString("DefaultConnection");
+var isDbConfigured = !string.IsNullOrWhiteSpace(rawConnectionString);
+var connectionString = isDbConfigured
+    ? rawConnectionString!
+    : "Host=localhost;Database=smartward_unconfigured;Username=postgres;Password=unconfigured";
+if (!isDbConfigured)
+{
+    Console.WriteLine("WARNING: ConnectionStrings:DefaultConnection is not configured yet. Set it via `dotnet user-secrets set \"ConnectionStrings:DefaultConnection\" \"...\"`.");
+}
+
+builder.Services.AddSingleton(new DatabaseStatus(isDbConfigured));
+
+builder.Services.AddDbContextFactory<ApplicationDbContext>(options =>
+    options.UseNpgsql(connectionString, npgsql =>
+    {
+        npgsql.EnableRetryOnFailure(3);
+    }));
+
+builder.Services.AddScoped(sp =>
+    sp.GetRequiredService<IDbContextFactory<ApplicationDbContext>>().CreateDbContext());
+
+builder.Services.AddIdentity<ApplicationUser, IdentityRole>(options =>
+    {
+        options.User.RequireUniqueEmail = true;
+        options.SignIn.RequireConfirmedAccount = false;
+        options.Password.RequiredLength = 6;
+        options.Password.RequireDigit = true;
+        options.Password.RequireNonAlphanumeric = false;
+        options.Password.RequireUppercase = false;
+        options.Password.RequireLowercase = true;
+    })
+    .AddEntityFrameworkStores<ApplicationDbContext>()
+    .AddDefaultTokenProviders();
+
+builder.Services.ConfigureApplicationCookie(options =>
+{
+    options.LoginPath = "/login";
+    options.AccessDeniedPath = "/access-denied";
+    options.ExpireTimeSpan = TimeSpan.FromDays(7);
+    options.SlidingExpiration = true;
+    options.Cookie.HttpOnly = true;
+    options.Cookie.SameSite = SameSiteMode.Lax;
+});
+
+builder.Services.AddAuthorization();
+builder.Services.AddCascadingAuthenticationState();
+
+builder.Services.Configure<SupabaseOptions>(builder.Configuration.GetSection(SupabaseOptions.SectionName));
+builder.Services.AddHttpClient<IMediaStorageService, SupabaseMediaStorageService>(client =>
+{
+    client.Timeout = TimeSpan.FromMinutes(3);
+});
+
+builder.Services.AddScoped<ComplaintService>();
+builder.Services.AddScoped<AdminService>();
+builder.Services.AddScoped<AppStateNotifier>();
+
+builder.Services.AddRazorComponents()
+    .AddInteractiveServerComponents(options =>
+    {
+        options.DetailedErrors = builder.Environment.IsDevelopment();
+    });
+
+builder.Services.AddFluentUIComponents();
+
+var app = builder.Build();
+
+// Seed roles, categories, Nepal helplines, and optional initial admin when DB is configured & reachable.
+if (isDbConfigured)
+{
+    try
+    {
+        await DbSeeder.SeedAsync(app.Services, app.Configuration, app.Logger);
+    }
+    catch (Exception ex)
+    {
+        app.Logger.LogError(ex, "Database seeding failed. Ensure migrations/schema are applied and ConnectionStrings:DefaultConnection is valid.");
+    }
+}
+
+if (!app.Environment.IsDevelopment())
+{
+    app.UseExceptionHandler("/Error", createScopeForErrors: true);
+    app.UseHsts();
+    app.UseHttpsRedirection();
+}
+
+app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true);
+
+app.UseAuthentication();
+app.UseAuthorization();
+app.UseAntiforgery();
+
+// Authentication form endpoints (reliable HTTP cookie issuance outside SignalR circuits)
+// Reading IFormCollection directly prevents HTTP 400 when optional fields (like unchecked checkboxes) are omitted.
+app.MapPost("/auth/login", async (
+    HttpContext httpContext,
+    IAntiforgery antiforgery,
+    DatabaseStatus dbStatus,
+    SignInManager<ApplicationUser> signInManager,
+    UserManager<ApplicationUser> userManager,
+    ILogger<Program> logger) =>
+{
+    try
+    {
+        await antiforgery.ValidateRequestAsync(httpContext);
+    }
+    catch (AntiforgeryValidationException)
+    {
+        return Results.Redirect($"/login?error={Uri.EscapeDataString("Your form expired. Please try signing in again.")}");
+    }
+
+    var form = await httpContext.Request.ReadFormAsync();
+    var trimmedEmail = form["email"].ToString().Trim();
+    var password = form["password"].ToString();
+    var rememberMe = string.Equals(form["rememberMe"].ToString(), "true", StringComparison.OrdinalIgnoreCase)
+                     || string.Equals(form["rememberMe"].ToString(), "on", StringComparison.OrdinalIgnoreCase);
+    var returnUrl = form["returnUrl"].ToString();
+
+    if (string.IsNullOrWhiteSpace(trimmedEmail) || string.IsNullOrWhiteSpace(password))
+        return Results.Redirect($"/login?error={Uri.EscapeDataString("Please enter both email and password.")}");
+
+    if (!dbStatus.IsConfigured)
+        return Results.Redirect($"/login?error={Uri.EscapeDataString("Supabase database is not connected yet. Configure ConnectionStrings:DefaultConnection first.")}");
+
+    try
+    {
+        var user = await userManager.FindByEmailAsync(trimmedEmail);
+        if (user is null || !user.IsActive)
+            return Results.Redirect($"/login?error={Uri.EscapeDataString("Invalid email or password, or account is inactive.")}");
+
+        var result = await signInManager.PasswordSignInAsync(user, password, rememberMe, lockoutOnFailure: false);
+        if (!result.Succeeded)
+            return Results.Redirect($"/login?error={Uri.EscapeDataString("Invalid email or password.")}");
+
+        if (!string.IsNullOrWhiteSpace(returnUrl) && returnUrl.StartsWith('/') && !returnUrl.StartsWith("//"))
+            return Results.Redirect(returnUrl);
+
+        var roles = await userManager.GetRolesAsync(user);
+        if (roles.Contains(AppRoles.Admin) || roles.Contains(AppRoles.Officer))
+            return Results.Redirect("/staff/complaints");
+
+        return Results.Redirect("/complaints");
+    }
+    catch (Exception ex)
+    {
+        logger.LogError(ex, "Login failed due to database error.");
+        return Results.Redirect($"/login?error={Uri.EscapeDataString("Unable to reach the database right now. Please try again.")}");
+    }
+});
+
+app.MapPost("/auth/register", async (
+    HttpContext httpContext,
+    IAntiforgery antiforgery,
+    DatabaseStatus dbStatus,
+    UserManager<ApplicationUser> userManager,
+    SignInManager<ApplicationUser> signInManager,
+    ILogger<Program> logger) =>
+{
+    try
+    {
+        await antiforgery.ValidateRequestAsync(httpContext);
+    }
+    catch (AntiforgeryValidationException)
+    {
+        return Results.Redirect($"/register?error={Uri.EscapeDataString("Your form expired. Please try registering again.")}");
+    }
+
+    var form = await httpContext.Request.ReadFormAsync();
+    var name = form["fullName"].ToString().Trim();
+    var mail = form["email"].ToString().Trim();
+    var phone = form["phoneNumber"].ToString().Trim();
+    var ward = form["addressWard"].ToString().Trim();
+    var password = form["password"].ToString();
+    var confirmPassword = form["confirmPassword"].ToString();
+
+    if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(mail) || string.IsNullOrWhiteSpace(phone) || string.IsNullOrWhiteSpace(ward))
+        return Results.Redirect($"/register?error={Uri.EscapeDataString("All required fields must be filled in.")}");
+
+    if (string.IsNullOrWhiteSpace(password))
+        return Results.Redirect($"/register?error={Uri.EscapeDataString("Please enter a password.")}");
+
+    if (password != confirmPassword)
+        return Results.Redirect($"/register?error={Uri.EscapeDataString("Passwords do not match.")}");
+
+    if (!dbStatus.IsConfigured)
+        return Results.Redirect($"/register?error={Uri.EscapeDataString("Supabase database is not connected yet. Configure ConnectionStrings:DefaultConnection first.")}");
+
+    try
+    {
+        var existing = await userManager.FindByEmailAsync(mail);
+        if (existing is not null)
+            return Results.Redirect($"/register?error={Uri.EscapeDataString("An account with this email already exists.")}");
+
+        var user = new ApplicationUser
+        {
+            UserName = mail,
+            Email = mail,
+            EmailConfirmed = true,
+            FullName = name,
+            PhoneNumber = phone,
+            AddressWard = ward,
+            IsActive = true,
+            CreatedAt = DateTimeOffset.UtcNow
+        };
+
+        var createResult = await userManager.CreateAsync(user, password);
+        if (!createResult.Succeeded)
+        {
+            var err = string.Join(" ", createResult.Errors.Select(e => e.Description));
+            return Results.Redirect($"/register?error={Uri.EscapeDataString(err)}");
+        }
+
+        await userManager.AddToRoleAsync(user, AppRoles.Citizen);
+        await signInManager.SignInAsync(user, isPersistent: true);
+        return Results.Redirect("/complaints");
+    }
+    catch (Exception ex)
+    {
+        logger.LogError(ex, "Registration failed due to database error.");
+        return Results.Redirect($"/register?error={Uri.EscapeDataString("Unable to reach the database right now. Please try again.")}");
+    }
+});
+
+app.MapPost("/auth/logout", async (
+    HttpContext httpContext,
+    IAntiforgery antiforgery,
+    SignInManager<ApplicationUser> signInManager) =>
+{
+    try
+    {
+        await antiforgery.ValidateRequestAsync(httpContext);
+    }
+    catch (AntiforgeryValidationException)
+    {
+        return Results.Redirect("/");
+    }
+
+    await signInManager.SignOutAsync();
+    return Results.Redirect("/");
+});
+
+app.MapStaticAssets();
+app.MapRazorComponents<App>()
+    .AddInteractiveServerRenderMode();
+
+app.Run();

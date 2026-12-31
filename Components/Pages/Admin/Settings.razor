@@ -1,0 +1,413 @@
+@page "/admin/settings"
+@rendermode InteractiveServer
+@attribute [Authorize(Roles = AppRoles.Admin)]
+@inject AdminService AdminSvc
+
+<PageTitle>Admin Panel — Smart Ward</PageTitle>
+
+<div class="sw-container">
+    <div class="sw-page-head">
+        <div>
+            <h1>Administrator Settings</h1>
+            <p>Manage complaint categories, emergency helplines, and government staff accounts.</p>
+        </div>
+    </div>
+
+    <div class="sw-tabs">
+        <button type="button" class="sw-tab @(_tab == "categories" ? "active" : "")" @onclick="@(() => SwitchTab("categories"))">Complaint Categories</button>
+        <button type="button" class="sw-tab @(_tab == "helplines" ? "active" : "")" @onclick="@(() => SwitchTab("helplines"))">Helplines Directory</button>
+        <button type="button" class="sw-tab @(_tab == "staff" ? "active" : "")" @onclick="@(() => SwitchTab("staff"))">Staff Accounts</button>
+    </div>
+
+    @if (!string.IsNullOrEmpty(_error))
+    {
+        <div class="sw-alert sw-alert-error">@_error</div>
+    }
+    @if (!string.IsNullOrEmpty(_success))
+    {
+        <div class="sw-alert sw-alert-success">@_success</div>
+    }
+
+    @if (_tab == "categories")
+    {
+        <div class="sw-detail-grid">
+            <div class="sw-card" style="padding:0;">
+                <div class="sw-table-wrap">
+                    <table class="sw-table">
+                        <thead>
+                            <tr>
+                                <th>Order</th>
+                                <th>Name</th>
+                                <th>Status</th>
+                                <th>Action</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var cat in _categories)
+                            {
+                                <tr>
+                                    <td>@cat.DisplayOrder</td>
+                                    <td>
+                                        <strong>@cat.Name</strong>
+                                        <div class="sw-hint">@cat.Description</div>
+                                    </td>
+                                    <td>
+                                        <span class="sw-badge @(cat.IsActive ? "stage-completed" : "stage-submitted")">
+                                            @(cat.IsActive ? "Active" : "Hidden")
+                                        </span>
+                                    </td>
+                                    <td>
+                                        <button type="button" class="sw-btn sw-btn-outline sw-btn-sm" @onclick="@(() => EditCategory(cat))">Edit</button>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="sw-card">
+                <h3 style="margin-top:0;color:var(--nepal-blue-dark);">@(_catForm.Id == 0 ? "Add Category" : "Edit Category")</h3>
+                <div class="sw-field">
+                    <label>Category Name *</label>
+                    <input class="sw-input" @bind="_catForm.Name" maxlength="100" />
+                </div>
+                <div class="sw-field">
+                    <label>Description</label>
+                    <textarea class="sw-textarea" rows="3" @bind="_catForm.Description" maxlength="300"></textarea>
+                </div>
+                <div class="sw-field">
+                    <label>Display Order</label>
+                    <input type="number" class="sw-input" @bind="_catForm.DisplayOrder" />
+                </div>
+                <div class="sw-field">
+                    <label class="sw-checkbox-row" style="font-weight:400;">
+                        <input type="checkbox" @bind="_catForm.IsActive" />
+                        <span>Active (visible on complaint form)</span>
+                    </label>
+                </div>
+                <div class="sw-actions">
+                    <button type="button" class="sw-btn sw-btn-primary" @onclick="SaveCategoryAsync">Save Category</button>
+                    @if (_catForm.Id != 0)
+                    {
+                        <button type="button" class="sw-btn sw-btn-outline" @onclick="ResetCategoryForm">Cancel</button>
+                    }
+                </div>
+            </div>
+        </div>
+    }
+    else if (_tab == "helplines")
+    {
+        <div class="sw-detail-grid">
+            <div class="sw-card" style="padding:0;">
+                <div class="sw-table-wrap">
+                    <table class="sw-table">
+                        <thead>
+                            <tr>
+                                <th>Name</th>
+                                <th>Number</th>
+                                <th>Category</th>
+                                <th>Quick Bar</th>
+                                <th>Action</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var h in _helplines)
+                            {
+                                <tr>
+                                    <td>
+                                        <strong>@h.Name</strong>
+                                        <div class="sw-hint">@h.Availability</div>
+                                    </td>
+                                    <td><strong class="sw-mono" style="color:var(--nepal-crimson-dark);">@h.PhoneNumber</strong></td>
+                                    <td>@h.Category</td>
+                                    <td>@(h.ShowInQuickBar ? "Yes" : "No")</td>
+                                    <td>
+                                        <div class="sw-row">
+                                            <button type="button" class="sw-btn sw-btn-outline sw-btn-sm" @onclick="@(() => EditHelpline(h))">Edit</button>
+                                            <button type="button" class="sw-btn sw-btn-crimson sw-btn-sm" @onclick="@(() => DeleteHelplineAsync(h.Id))">Delete</button>
+                                        </div>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="sw-card">
+                <h3 style="margin-top:0;color:var(--nepal-blue-dark);">@(_helplineForm.Id == 0 ? "Add Helpline" : "Edit Helpline")</h3>
+                <div class="sw-field">
+                    <label>Helpline Name *</label>
+                    <input class="sw-input" @bind="_helplineForm.Name" maxlength="120" placeholder="e.g., Child Helpline" />
+                </div>
+                <div class="sw-grid sw-grid-2" style="gap:0.65rem;">
+                    <div class="sw-field">
+                        <label>Phone Number *</label>
+                        <input class="sw-input" @bind="_helplineForm.PhoneNumber" maxlength="40" placeholder="e.g., 1098" />
+                    </div>
+                    <div class="sw-field">
+                        <label>Category *</label>
+                        <input class="sw-input" @bind="_helplineForm.Category" maxlength="60" placeholder="Women & Child" />
+                    </div>
+                </div>
+                <div class="sw-field">
+                    <label>Description</label>
+                    <textarea class="sw-textarea" rows="3" @bind="_helplineForm.Description" maxlength="300"></textarea>
+                </div>
+                <div class="sw-grid sw-grid-2" style="gap:0.65rem;">
+                    <div class="sw-field">
+                        <label>Availability</label>
+                        <input class="sw-input" @bind="_helplineForm.Availability" maxlength="80" />
+                    </div>
+                    <div class="sw-field">
+                        <label>Display Order</label>
+                        <input type="number" class="sw-input" @bind="_helplineForm.DisplayOrder" />
+                    </div>
+                </div>
+                <div class="sw-field">
+                    <label class="sw-checkbox-row" style="font-weight:400;">
+                        <input type="checkbox" @bind="_helplineForm.ShowInQuickBar" />
+                        <span>Show in top quick-dial strip</span>
+                    </label>
+                    <label class="sw-checkbox-row" style="font-weight:400;">
+                        <input type="checkbox" @bind="_helplineForm.IsActive" />
+                        <span>Active (visible to public)</span>
+                    </label>
+                </div>
+                <div class="sw-actions">
+                    <button type="button" class="sw-btn sw-btn-primary" @onclick="SaveHelplineAsync">Save Helpline</button>
+                    @if (_helplineForm.Id != 0)
+                    {
+                        <button type="button" class="sw-btn sw-btn-outline" @onclick="ResetHelplineForm">Cancel</button>
+                    }
+                </div>
+            </div>
+        </div>
+    }
+    else if (_tab == "staff")
+    {
+        <div class="sw-detail-grid">
+            <div class="sw-card" style="padding:0;">
+                <div class="sw-table-wrap">
+                    <table class="sw-table">
+                        <thead>
+                            <tr>
+                                <th>Staff Member</th>
+                                <th>Role</th>
+                                <th>Cases</th>
+                                <th>Status</th>
+                                <th>Action</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var s in _staff)
+                            {
+                                <tr>
+                                    <td>
+                                        <strong>@s.FullName</strong>
+                                        <div class="sw-hint">@s.Email &middot; @s.PhoneNumber</div>
+                                        <div class="sw-hint">@s.AddressWard</div>
+                                    </td>
+                                    <td><span class="sw-badge @(s.Role == AppRoles.Admin ? "urgency-emergency" : "stage-planned")">@s.Role</span></td>
+                                    <td>@s.AssignedCount</td>
+                                    <td>
+                                        <span class="sw-badge @(s.IsActive ? "stage-completed" : "stage-submitted")">
+                                            @(s.IsActive ? "Active" : "Disabled")
+                                        </span>
+                                    </td>
+                                    <td>
+                                        <button type="button" class="sw-btn sw-btn-outline sw-btn-sm" @onclick="@(() => ToggleStaffAsync(s.Id))">
+                                            @(s.IsActive ? "Disable" : "Enable")
+                                        </button>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="sw-card">
+                <h3 style="margin-top:0;color:var(--nepal-blue-dark);">Create Officer / Admin Account</h3>
+                <div class="sw-field">
+                    <label>Full Name *</label>
+                    <input class="sw-input" @bind="_staffFullName" maxlength="120" />
+                </div>
+                <div class="sw-field">
+                    <label>Email *</label>
+                    <input type="email" class="sw-input" @bind="_staffEmail" />
+                </div>
+                <div class="sw-field">
+                    <label>Phone Number *</label>
+                    <input class="sw-input" @bind="_staffPhone" />
+                </div>
+                <div class="sw-field">
+                    <label>Office / Department *</label>
+                    <input class="sw-input" @bind="_staffWard" placeholder="e.g., Ward 10 Engineering Desk" />
+                </div>
+                <div class="sw-grid sw-grid-2" style="gap:0.65rem;">
+                    <div class="sw-field">
+                        <label>Role</label>
+                        <select class="sw-select" @bind="_staffRole">
+                            <option value="@AppRoles.Officer">Officer</option>
+                            <option value="@AppRoles.Admin">Admin</option>
+                        </select>
+                    </div>
+                    <div class="sw-field">
+                        <label>Initial Password *</label>
+                        <input type="password" class="sw-input" @bind="_staffPassword" placeholder="Min 6 chars + number" />
+                    </div>
+                </div>
+                <button type="button" class="sw-btn sw-btn-crimson" style="width:100%;" @onclick="CreateStaffAsync">Create Account</button>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    private string _tab = "categories";
+    private string? _error;
+    private string? _success;
+
+    private List<ComplaintCategory> _categories = [];
+    private ComplaintCategory _catForm = new() { IsActive = true };
+
+    private List<Helpline> _helplines = [];
+    private Helpline _helplineForm = new() { IsActive = true, Availability = "24/7 Toll-Free", Category = "Emergency" };
+
+    private List<StaffUserSummary> _staff = [];
+    private string _staffFullName = "";
+    private string _staffEmail = "";
+    private string _staffPhone = "";
+    private string _staffWard = "";
+    private string _staffRole = AppRoles.Officer;
+    private string _staffPassword = "";
+
+    protected override async Task OnInitializedAsync() => await LoadAllAsync();
+
+    private void SwitchTab(string tab)
+    {
+        _tab = tab;
+        _error = null;
+        _success = null;
+    }
+
+    private async Task LoadAllAsync()
+    {
+        try
+        {
+            _categories = await AdminSvc.GetAllCategoriesAsync();
+            _helplines = await AdminSvc.GetAllHelplinesAsync();
+            _staff = await AdminSvc.GetStaffUsersAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = $"Could not load admin data: {ex.Message}";
+        }
+    }
+
+    private void EditCategory(ComplaintCategory cat) =>
+        _catForm = new ComplaintCategory { Id = cat.Id, Name = cat.Name, Description = cat.Description, DisplayOrder = cat.DisplayOrder, IsActive = cat.IsActive };
+
+    private void ResetCategoryForm() => _catForm = new ComplaintCategory { IsActive = true };
+
+    private async Task SaveCategoryAsync()
+    {
+        _error = _success = null;
+        if (string.IsNullOrWhiteSpace(_catForm.Name))
+        {
+            _error = "Category name is required.";
+            return;
+        }
+        try
+        {
+            await AdminSvc.SaveCategoryAsync(_catForm);
+            _success = "Category saved.";
+            ResetCategoryForm();
+            _categories = await AdminSvc.GetAllCategoriesAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private void EditHelpline(Helpline h) =>
+        _helplineForm = new Helpline
+        {
+            Id = h.Id,
+            Name = h.Name,
+            PhoneNumber = h.PhoneNumber,
+            Category = h.Category,
+            Description = h.Description,
+            Availability = h.Availability,
+            DisplayOrder = h.DisplayOrder,
+            ShowInQuickBar = h.ShowInQuickBar,
+            IsActive = h.IsActive
+        };
+
+    private void ResetHelplineForm() =>
+        _helplineForm = new Helpline { IsActive = true, Availability = "24/7 Toll-Free", Category = "Emergency" };
+
+    private async Task SaveHelplineAsync()
+    {
+        _error = _success = null;
+        if (string.IsNullOrWhiteSpace(_helplineForm.Name) || string.IsNullOrWhiteSpace(_helplineForm.PhoneNumber))
+        {
+            _error = "Helpline name and phone number are required.";
+            return;
+        }
+        try
+        {
+            await AdminSvc.SaveHelplineAsync(_helplineForm);
+            _success = "Helpline saved.";
+            ResetHelplineForm();
+            _helplines = await AdminSvc.GetAllHelplinesAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private async Task DeleteHelplineAsync(int id)
+    {
+        _error = _success = null;
+        try
+        {
+            await AdminSvc.DeleteHelplineAsync(id);
+            _success = "Helpline deleted.";
+            _helplines = await AdminSvc.GetAllHelplinesAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private async Task CreateStaffAsync()
+    {
+        _error = _success = null;
+        if (string.IsNullOrWhiteSpace(_staffFullName) || string.IsNullOrWhiteSpace(_staffEmail) || string.IsNullOrWhiteSpace(_staffPassword))
+        {
+            _error = "Full name, email, and initial password are required.";
+            return;
+        }
+        var (ok, err) = await AdminSvc.CreateStaffUserAsync(_staffFullName, _staffEmail, _staffPhone, _staffWard, _staffPassword, _staffRole);
+        if (!ok)
+        {
+            _error = err;
+            return;
+        }
+        _success = $"{_staffRole} account created for {_staffEmail}.";
+        _staffFullName = _staffEmail = _staffPhone = _staffWard = _staffPassword = "";
+        _staff = await AdminSvc.GetStaffUsersAsync();
+    }
+
+    private async Task ToggleStaffAsync(string userId)
+    {
+        await AdminSvc.ToggleStaffActiveAsync(userId);
+        _staff = await AdminSvc.GetStaffUsersAsync();
+    }
+}

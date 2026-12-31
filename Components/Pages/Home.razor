@@ -1,0 +1,92 @@
+@page "/"
+@inject ComplaintService ComplaintSvc
+@inject DatabaseStatus DbStatus
+
+<PageTitle>Home — Citizen Complaint Registration Portal</PageTitle>
+
+<div class="sw-container">
+    <section class="sw-hero">
+        <span class="sw-hero-badge">Official Public Grievance Portal &middot; Smart Ward</span>
+        <h1>Report civic issues, upload photo or video evidence, and track every official reply.</h1>
+        <p>
+            Submit complaints about damaged roads, disrupted construction sites, sanitation, public safety negligence, or service delays.
+            Authorized officers review your evidence, reply directly in your complaint timeline, and update progress from 0% to 100%.
+        </p>
+        <div class="sw-actions">
+            <a href="/complaints/new" class="sw-btn sw-btn-crimson">Register a Complaint</a>
+            <a href="/complaints" class="sw-btn sw-btn-light">Track My Complaints</a>
+            <a href="/helplines" class="sw-btn sw-btn-light">Emergency &amp; Support Helplines</a>
+        </div>
+    </section>
+
+    <div class="sw-grid sw-grid-3">
+        <div class="sw-card">
+            <h3 style="margin-top:0;color:var(--nepal-blue-dark);">1. Sign in &amp; Describe the Issue</h3>
+            <p class="sw-muted" style="margin-bottom:0;">
+                Create a citizen account with your contact details and ward address, choose a category, mark urgency, and explain the exact location.
+            </p>
+        </div>
+        <div class="sw-card">
+            <h3 style="margin-top:0;color:var(--nepal-blue-dark);">2. Attach Photos or Videos</h3>
+            <p class="sw-muted" style="margin-bottom:0;">
+                Upload up to 3 files per complaint (JPG, PNG, WebP images up to 5 MB and MP4/WebM videos up to 25 MB) stored securely in the cloud.
+            </p>
+        </div>
+        <div class="sw-card">
+            <h3 style="margin-top:0;color:var(--nepal-blue-dark);">3. Track Progress &amp; Replies</h3>
+            <p class="sw-muted" style="margin-bottom:0;">
+                Follow progress stages from 0% Submitted through 100% Completed and reply directly to assigned officers until the issue is resolved.
+            </p>
+        </div>
+    </div>
+
+    <div class="sw-card sw-mt-2" style="border-left:5px solid var(--nepal-crimson);">
+        <div class="sw-between">
+            <div>
+                <h2 style="margin:0 0 0.25rem;font-size:1.25rem;color:var(--nepal-crimson-dark);">Need Immediate Support or Protection?</h2>
+                <p class="sw-muted" style="margin:0;">
+                    For child protection (<strong>1098</strong>), women &amp; gender-based violence support (<strong>1145</strong>), police (<strong>100</strong>), fire (<strong>101</strong>), ambulance (<strong>102</strong>), or Hello Sarkar (<strong>1111</strong>), call toll-free 24/7.
+                </p>
+            </div>
+            <a href="/helplines" class="sw-btn sw-btn-crimson">View All Helplines</a>
+        </div>
+    </div>
+
+    @if (_categories.Count > 0)
+    {
+        <section class="sw-mt-2">
+            <h2 style="color:var(--nepal-blue-dark);font-size:1.25rem;margin:1.25rem 0 0.75rem;">What Can You Report?</h2>
+            <div class="sw-grid sw-grid-2">
+                @foreach (var cat in _categories)
+                {
+                    <div class="sw-card" style="padding:1rem 1.15rem;">
+                        <strong style="color:var(--nepal-blue-dark);">@cat.Name</strong>
+                        <p class="sw-muted" style="margin:0.25rem 0 0;font-size:0.88rem;">@cat.Description</p>
+                    </div>
+                }
+            </div>
+        </section>
+    }
+</div>
+
+@code {
+    private List<ComplaintCategory> _categories = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!DbStatus.IsConfigured)
+        {
+            _categories = [];
+            return;
+        }
+
+        try
+        {
+            _categories = await ComplaintSvc.GetActiveCategoriesAsync();
+        }
+        catch
+        {
+            _categories = [];
+        }
+    }
+}

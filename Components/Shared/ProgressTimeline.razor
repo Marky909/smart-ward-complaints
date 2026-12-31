@@ -1,0 +1,66 @@
+<div class="sw-card">
+    <div class="sw-between">
+        <h3 style="margin:0;color:var(--nepal-blue-dark);">Progress Status</h3>
+        <span class="sw-badge @ComplaintStages.GetBadgeCss(ProgressPercent)">
+            @ProgressPercent% &middot; @StageLabel
+        </span>
+    </div>
+
+    <div class="sw-progress-track sw-mt-1" role="progressbar" aria-valuenow="@ProgressPercent" aria-valuemin="0" aria-valuemax="100">
+        <div class="sw-progress-fill @(ProgressPercent >= 100 ? "completed" : "")" style="width:@(ProgressPercent)%;"></div>
+    </div>
+
+    <div class="sw-stage-presets" style="margin-top:0.85rem;margin-bottom:0;">
+        @foreach (var stage in ComplaintStages.Presets)
+        {
+            var reached = ProgressPercent >= stage.Percent;
+            <div style="text-align:center;font-size:0.75rem;padding:0.35rem 0.25rem;border-radius:6px;border:1px solid @(reached ? "#b8cde9" : "var(--border)");background:@(reached ? "var(--nepal-blue-soft)" : "#fff");color:@(reached ? "var(--nepal-blue-dark)" : "var(--text-muted)");">
+                <div style="font-weight:700;">@stage.Percent%</div>
+                <div>@stage.Label</div>
+            </div>
+        }
+    </div>
+</div>
+
+<div class="sw-card">
+    <h3 style="margin:0;color:var(--nepal-blue-dark);">Conversation &amp; Update Timeline</h3>
+    @if (Messages.Count == 0)
+    {
+        <p class="sw-muted sw-mt-1" style="margin-bottom:0;">
+            No replies yet. Once a government officer reviews this complaint, their response and progress updates will appear here.
+        </p>
+    }
+    else
+    {
+        <div class="sw-timeline">
+            @foreach (var msg in Messages)
+            {
+                var isStaff = msg.SenderRole is AppRoles.Officer or AppRoles.Admin;
+                <div class="sw-msg @(isStaff ? "sw-msg-staff" : "sw-msg-citizen")">
+                    <div class="sw-msg-head">
+                        <div class="sw-row">
+                            <strong>@(msg.Sender?.FullName ?? msg.SenderRole)</strong>
+                            <span class="sw-badge @(isStaff ? "stage-planned" : "stage-submitted")">
+                                @(isStaff ? msg.SenderRole : "Citizen")
+                            </span>
+                            @if (msg.ProgressSnapshot is not null)
+                            {
+                                <span class="sw-badge @ComplaintStages.GetBadgeCss(msg.ProgressSnapshot.Value)">
+                                    Progress &rarr; @msg.ProgressSnapshot.Value%
+                                </span>
+                            }
+                        </div>
+                        <span class="sw-hint">@msg.CreatedAt.ToLocalTime().ToString("MMM dd, yyyy · h:mm tt")</span>
+                    </div>
+                    <p class="sw-msg-body">@msg.Body</p>
+                </div>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public int ProgressPercent { get; set; }
+    [Parameter] public string StageLabel { get; set; } = "Submitted";
+    [Parameter] public IReadOnlyList<ComplaintMessage> Messages { get; set; } = [];
+}

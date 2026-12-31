@@ -1,0 +1,17 @@
+{
+  "name": "Smart Ward — Citizen Complaint Portal",
+  "short_name": "Smart Ward",
+  "description": "Register civic complaints with photo or video evidence, track official progress, and access 24/7 emergency helplines.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f4f6fa",
+  "theme_color": "#003893",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/favicon.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    }
+  ]
+}

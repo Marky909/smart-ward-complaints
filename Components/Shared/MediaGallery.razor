@@ -1,0 +1,95 @@
+@inject IMediaStorageService Storage
+
+@if (Attachments.Count == 0)
+{
+    <p class="sw-muted" style="margin:0.5rem 0 0;">No photos or videos were attached to this complaint.</p>
+}
+else if (!Storage.IsConfigured)
+{
+    <div class="sw-alert sw-alert-info sw-mt-1">
+        <strong>Media preview unavailable:</strong> Supabase Storage secret key is not configured yet.
+        <ul class="sw-file-list">
+            @foreach (var att in Attachments)
+            {
+                <li class="sw-file-item">
+                    <span>@(att.IsVideo ? "Video" : "Image"): @att.FileName</span>
+                    <span class="sw-muted">@MediaUploadRules.FormatSize(att.SizeBytes)</span>
+                </li>
+            }
+        </ul>
+    </div>
+}
+else if (_loading)
+{
+    <p class="sw-muted sw-mt-1">Loading secure attachments...</p>
+}
+else
+{
+    <div class="sw-media-grid">
+        @foreach (var item in _items)
+        {
+            <div class="sw-media-card">
+                @if (!string.IsNullOrEmpty(item.SignedUrl))
+                {
+                    if (item.Attachment.IsVideo)
+                    {
+                        <video controls preload="metadata" src="@item.SignedUrl"></video>
+                    }
+                    else
+                    {
+                        <a href="@item.SignedUrl" target="_blank" rel="noopener noreferrer">
+                            <img src="@item.SignedUrl" alt="@item.Attachment.FileName" loading="lazy" />
+                        </a>
+                    }
+                }
+                else
+                {
+                    <div style="padding:2rem 1rem;text-align:center;" class="sw-muted">
+                        Unable to generate signed link
+                    </div>
+                }
+                <div class="sw-media-meta">
+                    <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="@item.Attachment.FileName">
+                        @(item.Attachment.IsVideo ? "Video" : "Photo") &middot; @item.Attachment.FileName
+                    </span>
+                    <span style="white-space:nowrap;">@MediaUploadRules.FormatSize(item.Attachment.SizeBytes)</span>
+                </div>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public IReadOnlyList<ComplaintAttachment> Attachments { get; set; } = [];
+
+    private record MediaItem(ComplaintAttachment Attachment, string? SignedUrl);
+    private List<MediaItem> _items = [];
+    private bool _loading;
+    private string _loadedKey = "";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var key = string.Join(",", Attachments.Select(a => $"{a.Id}:{a.StoragePath}"));
+        if (key == _loadedKey) return;
+        _loadedKey = key;
+
+        _items.Clear();
+        if (Attachments.Count == 0 || !Storage.IsConfigured)
+            return;
+
+        _loading = true;
+        try
+        {
+            foreach (var att in Attachments)
+            {
+                var url = await Storage.CreateSignedUrlAsync(att.StoragePath, expiresInSeconds: 3600);
+                _items.Add(new MediaItem(att, url));
+            }
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+}

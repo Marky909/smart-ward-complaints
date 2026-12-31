@@ -1,0 +1,128 @@
+@page "/helplines"
+@rendermode InteractiveServer
+@inject ComplaintService ComplaintSvc
+@inject DatabaseStatus DbStatus
+
+<PageTitle>Helpline Directory — Smart Ward</PageTitle>
+
+<div class="sw-container">
+    <div class="sw-page-head">
+        <div>
+            <h1>Official Helpline &amp; Emergency Directory</h1>
+            <p>Immediate 24/7 toll-free numbers for emergency response, child support, women &amp; gender-based violence protection, and government grievance desks.</p>
+        </div>
+        <a href="/complaints/new" class="sw-btn sw-btn-primary">Register Non-Emergency Complaint</a>
+    </div>
+
+    <div class="sw-card">
+        <div class="sw-between" style="gap:1rem;">
+            <div class="sw-tabs" style="margin-bottom:0;">
+                @foreach (var cat in _categories)
+                {
+                    <button type="button"
+                            class="sw-tab @(_selectedCategory == cat ? "active" : "")"
+                            @onclick="@(() => _selectedCategory = cat)">
+                        @cat
+                    </button>
+                }
+            </div>
+            <input type="search"
+                   class="sw-input"
+                   style="max-width:280px;"
+                   placeholder="Search name or number..."
+                   @bind="_search"
+                   @bind:event="oninput" />
+        </div>
+    </div>
+
+    @if (_dbError)
+    {
+        <div class="sw-alert sw-alert-info sw-mt-2">
+            Database is not connected yet — displaying verified national emergency helpline numbers.
+        </div>
+    }
+
+    <div class="sw-grid sw-grid-3 sw-mt-2">
+        @foreach (var h in FilteredHelplines)
+        {
+            var catClass = h.Category.Contains("Emergency", StringComparison.OrdinalIgnoreCase)
+                ? "cat-emergency"
+                : h.Category.Contains("Women", StringComparison.OrdinalIgnoreCase) || h.Category.Contains("Child", StringComparison.OrdinalIgnoreCase)
+                    ? "cat-women"
+                    : "";
+
+            <div class="sw-card sw-helpline-card @catClass">
+                <div class="sw-between">
+                    <span class="sw-badge stage-planned">@h.Category</span>
+                    <span class="sw-hint">@h.Availability</span>
+                </div>
+                <div style="font-weight:700;font-size:1.1rem;color:var(--nepal-blue-dark);">@h.Name</div>
+                <div class="sw-helpline-num">@h.PhoneNumber</div>
+                <p class="sw-muted" style="margin:0;font-size:0.88rem;flex:1;">@h.Description</p>
+                <a class="sw-btn sw-btn-crimson sw-btn-sm sw-mt-1" href="tel:@h.PhoneNumber">
+                    Call @h.PhoneNumber Now
+                </a>
+            </div>
+        }
+    </div>
+
+    @if (!FilteredHelplines.Any())
+    {
+        <div class="sw-card sw-text-center sw-mt-2">
+            <p class="sw-muted" style="margin:0;">No helplines match your filter.</p>
+        </div>
+    }
+</div>
+
+@code {
+    private List<Helpline> _helplines = [];
+    private List<string> _categories = ["All"];
+    private string _selectedCategory = "All";
+    private string _search = "";
+    private bool _dbError;
+
+    private IEnumerable<Helpline> FilteredHelplines => _helplines.Where(h =>
+        (_selectedCategory == "All" || h.Category.Equals(_selectedCategory, StringComparison.OrdinalIgnoreCase)) &&
+        (string.IsNullOrWhiteSpace(_search) ||
+         h.Name.Contains(_search, StringComparison.OrdinalIgnoreCase) ||
+         h.PhoneNumber.Contains(_search, StringComparison.OrdinalIgnoreCase) ||
+         h.Description.Contains(_search, StringComparison.OrdinalIgnoreCase)));
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!DbStatus.IsConfigured)
+        {
+            _dbError = true;
+            _helplines = GetFallbackHelplines();
+            _categories = ["All", .. _helplines.Select(h => h.Category).Distinct().OrderBy(x => x)];
+            return;
+        }
+
+        try
+        {
+            _helplines = await ComplaintSvc.GetActiveHelplinesAsync();
+        }
+        catch
+        {
+            _dbError = true;
+            _helplines = GetFallbackHelplines();
+        }
+
+        _categories = ["All", .. _helplines.Select(h => h.Category).Distinct().OrderBy(x => x)];
+    }
+
+    private static List<Helpline> GetFallbackHelplines() =>
+    [
+        new Helpline { Name = "Nepal Police", PhoneNumber = "100", Category = "Emergency", Description = "Crime, accidents, and immediate danger.", Availability = "24/7 Toll-Free" },
+        new Helpline { Name = "Fire Brigade", PhoneNumber = "101", Category = "Emergency", Description = "Fire emergencies and rescue.", Availability = "24/7 Toll-Free" },
+        new Helpline { Name = "Ambulance Support", PhoneNumber = "102", Category = "Emergency", Description = "Emergency medical ambulance dispatch.", Availability = "24/7 Toll-Free" },
+        new Helpline { Name = "Child Helpline", PhoneNumber = "1098", Category = "Women & Child", Description = "Child protection, abuse, or exploitation support.", Availability = "24/7 Toll-Free" },
+        new Helpline { Name = "Women / GBV Helpline", PhoneNumber = "1145", Category = "Women & Child", Description = "National Women Commission — domestic violence & gender-based discrimination.", Availability = "24/7 Toll-Free" },
+        new Helpline { Name = "Hello Sarkar", PhoneNumber = "1111", Category = "Government", Description = "Prime Minister's Office grievance desk.", Availability = "24/7 Toll-Free" },
+        new Helpline { Name = "Traffic Police", PhoneNumber = "103", Category = "Emergency", Description = "Road accidents, traffic obstruction, and road safety.", Availability = "24/7 Toll-Free" },
+        new Helpline { Name = "Missing Child Response", PhoneNumber = "104", Category = "Women & Child", Description = "Report missing or found children immediately.", Availability = "24/7 Toll-Free" },
+        new Helpline { Name = "Natural Disaster Helpline", PhoneNumber = "1234", Category = "Emergency", Description = "Floods, landslides, earthquakes, and disaster response.", Availability = "24/7 Toll-Free" },
+        new Helpline { Name = "Armed Police Force (APF)", PhoneNumber = "1114", Category = "Emergency", Description = "Disaster rescue, security, and emergency assistance.", Availability = "24/7 Toll-Free" },
+        new Helpline { Name = "Tourist Police", PhoneNumber = "1144", Category = "Public Support", Description = "Safety assistance and complaints for tourists.", Availability = "24/7 Toll-Free" }
+    ];
+}

@@ -1,0 +1,95 @@
+@page "/complaints"
+@rendermode InteractiveServer
+@attribute [Authorize(Roles = AppRoles.Citizen)]
+@inject ComplaintService ComplaintSvc
+@inject AuthenticationStateProvider AuthStateProvider
+
+<PageTitle>My Complaints — Smart Ward</PageTitle>
+
+<div class="sw-container">
+    <div class="sw-page-head">
+        <div>
+            <h1>My Complaints</h1>
+            <p>Track progress, inspect official replies, and continue conversations until each issue reaches 100% Completed.</p>
+        </div>
+        <a href="/complaints/new" class="sw-btn sw-btn-crimson">+ Register New Complaint</a>
+    </div>
+
+    @if (_loading)
+    {
+        <div class="sw-card"><p class="sw-muted" style="margin:0;">Loading your complaints...</p></div>
+    }
+    else if (!string.IsNullOrEmpty(_error))
+    {
+        <div class="sw-alert sw-alert-error">@_error</div>
+    }
+    else if (_complaints.Count == 0)
+    {
+        <div class="sw-card sw-text-center" style="padding:2.5rem 1.5rem;">
+            <h2 style="margin-top:0;color:var(--nepal-blue-dark);">No complaints registered yet</h2>
+            <p class="sw-muted">Submit your first civic complaint with optional photo or video evidence.</p>
+            <a href="/complaints/new" class="sw-btn sw-btn-primary">Register a Complaint</a>
+        </div>
+    }
+    else
+    {
+        <div class="sw-grid" style="gap:0.9rem;">
+            @foreach (var c in _complaints)
+            {
+                <a href="/complaints/@c.Id" class="sw-card" style="color:inherit;text-decoration:none;display:block;border-left:5px solid @(c.HasUnreadForCitizen ? "#f59e0b" : "var(--nepal-blue)");">
+                    <div class="sw-between">
+                        <div class="sw-row">
+                            <span class="sw-mono" style="font-weight:700;color:var(--nepal-blue-dark);">@c.TrackingCode</span>
+                            <span class="sw-badge @ComplaintStages.GetUrgencyCss(c.Urgency)">@c.Urgency</span>
+                            @if (c.HasUnreadForCitizen)
+                            {
+                                <span class="sw-unread-dot">New Reply</span>
+                            }
+                        </div>
+                        <span class="sw-badge @ComplaintStages.GetBadgeCss(c.ProgressPercent)">
+                            @c.ProgressPercent% &middot; @c.StageLabel
+                        </span>
+                    </div>
+
+                    <h3 style="margin:0.45rem 0 0.25rem;font-size:1.1rem;color:var(--text);">@c.Title</h3>
+                    <div class="sw-hint">
+                        @(c.Category?.Name ?? "General") &middot; @c.Location &middot; Updated @c.UpdatedAt.ToLocalTime().ToString("MMM dd, yyyy h:mm tt")
+                        @if (c.Attachments.Count > 0)
+                        {
+                            <span> &middot; @c.Attachments.Count attachment(s)</span>
+                        }
+                    </div>
+
+                    <div class="sw-progress-track sw-mt-1">
+                        <div class="sw-progress-fill @(c.ProgressPercent >= 100 ? "completed" : "")" style="width:@(c.ProgressPercent)%;"></div>
+                    </div>
+                </a>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    private List<Complaint> _complaints = [];
+    private bool _loading = true;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var auth = await AuthStateProvider.GetAuthenticationStateAsync();
+            var userId = auth.User.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (!string.IsNullOrEmpty(userId))
+                _complaints = await ComplaintSvc.GetCitizenComplaintsAsync(userId);
+        }
+        catch (Exception ex)
+        {
+            _error = $"Could not load complaints: {ex.Message}";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+}

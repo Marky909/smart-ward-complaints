@@ -1,0 +1,54 @@
+@page "/login"
+
+<PageTitle>Sign In — Smart Ward Portal</PageTitle>
+
+<div class="sw-container sw-narrow">
+    <div class="sw-card">
+        <h1 style="margin:0 0 0.25rem;color:var(--nepal-blue-dark);font-size:1.55rem;">Sign In</h1>
+        <p class="sw-muted" style="margin:0 0 1.25rem;">Citizens, Officers, and Ward Administrators sign in here.</p>
+
+        @if (!string.IsNullOrWhiteSpace(Error))
+        {
+            <div class="sw-alert sw-alert-error" role="alert">@Error</div>
+        }
+
+        <form method="post" action="/auth/login">
+            <AntiforgeryToken />
+            <input type="hidden" name="returnUrl" value="@ReturnUrl" />
+
+            <div class="sw-field">
+                <label for="login-email">Email Address</label>
+                <input id="login-email" name="email" type="email" inputmode="email" class="sw-input" required autocomplete="email" placeholder="citizen@example.com" />
+            </div>
+
+            <div class="sw-field">
+                <label for="login-password">Password</label>
+                <div class="sw-pw-wrap">
+                    <input id="login-password" name="password" type="password" class="sw-input" required autocomplete="current-password" />
+                    <button type="button" class="sw-pw-toggle" aria-label="Show password" onclick="window.smartWard.togglePassword('login-password', this)">Show</button>
+                </div>
+            </div>
+
+            <div class="sw-field">
+                <label class="sw-checkbox-row" style="font-weight:400;">
+                    <input type="checkbox" name="rememberMe" value="true" />
+                    <span>Keep me signed in on this device</span>
+                </label>
+            </div>
+
+            <button type="submit" class="sw-btn sw-btn-primary" style="width:100%;">Sign In</button>
+        </form>
+
+        <p class="sw-muted sw-text-center sw-mt-2" style="margin-bottom:0;font-size:0.9rem;">
+            New citizen? <a href="/register"><strong>Create a citizen account</strong></a>
+        </p>
+    </div>
+</div>
+
+@code {
+    [SupplyParameterFromQuery(Name = "error")]
+    public string? Error { get; set; }
+
+    [SupplyParameterFromQuery(Name = "returnUrl")]
+    public string? ReturnUrl { get; set; }
+}

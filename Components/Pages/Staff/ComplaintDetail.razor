@@ -1,0 +1,282 @@
+@page "/staff/complaints/{Id:int}"
+@rendermode InteractiveServer
+@attribute [Authorize(Roles = AppRoles.StaffPolicies)]
+@inject ComplaintService ComplaintSvc
+@inject AdminService AdminSvc
+@inject AppStateNotifier StateNotifier
+@inject AuthenticationStateProvider AuthStateProvider
+
+<PageTitle>Review Complaint — Staff Portal</PageTitle>
+
+<div class="sw-container">
+    <div class="sw-mb-1">
+        <a href="/staff/complaints" class="sw-btn sw-btn-outline sw-btn-sm">&larr; Back to Complaint Queue</a>
+    </div>
+
+    @if (_loading)
+    {
+        <div class="sw-card"><p class="sw-muted" style="margin:0;">Loading complaint...</p></div>
+    }
+    else if (_complaint is null)
+    {
+        <div class="sw-card sw-text-center">
+            <h2 style="margin-top:0;">Complaint Not Found or Not Accessible</h2>
+            <p class="sw-muted">This complaint does not exist or is assigned to another officer.</p>
+        </div>
+    }
+    else
+    {
+        <div class="sw-page-head sw-mt-1">
+            <div>
+                <div class="sw-row sw-mb-1">
+                    <span class="sw-mono" style="font-weight:700;color:var(--nepal-blue-dark);font-size:0.95rem;">@_complaint.TrackingCode</span>
+                    <button type="button" class="sw-copy-btn" onclick="window.smartWard.copyText('@_complaint.TrackingCode', this)">Copy</button>
+                    <span class="sw-badge @ComplaintStages.GetUrgencyCss(_complaint.Urgency)">@_complaint.Urgency</span>
+                    <span class="sw-badge stage-planned">@(_complaint.Category?.Name ?? "General")</span>
+                </div>
+                <h1>@_complaint.Title</h1>
+                <p>
+                    Location: <strong>@_complaint.Location</strong> &middot;
+                    Submitted @_complaint.CreatedAt.ToLocalTime().ToString("MMM dd, yyyy h:mm tt")
+                </p>
+            </div>
+        </div>
+
+        @if (!string.IsNullOrEmpty(_error))
+        {
+            <div class="sw-alert sw-alert-error">@_error</div>
+        }
+        @if (!string.IsNullOrEmpty(_success))
+        {
+            <div class="sw-alert sw-alert-success">@_success</div>
+        }
+
+        <div class="sw-detail-grid">
+            <div>
+                <div class="sw-card">
+                    <h3 style="margin:0 0 0.5rem;color:var(--nepal-blue-dark);">Complaint Description</h3>
+                    <p style="margin:0;white-space:pre-wrap;">@_complaint.Description</p>
+                </div>
+
+                <div class="sw-card">
+                    <h3 style="margin:0;color:var(--nepal-blue-dark);">Citizen Photo &amp; Video Evidence</h3>
+                    <SmartWard.Components.Shared.MediaGallery Attachments="@_complaint.Attachments.ToList()" />
+                </div>
+
+                <SmartWard.Components.Shared.ProgressTimeline ProgressPercent="@_complaint.ProgressPercent"
+                                                              StageLabel="@_complaint.StageLabel"
+                                                              Messages="@_complaint.Messages.ToList()" />
+            </div>
+
+            <div>
+                <div class="sw-card">
+                    <h3 style="margin:0 0 0.6rem;color:var(--nepal-blue-dark);">Citizen Details</h3>
+                    <div style="font-size:0.92rem;display:flex;flex-direction:column;gap:0.3rem;">
+                        <div><strong>Name:</strong> @(_complaint.Citizen?.FullName ?? "Unknown")</div>
+                        <div><strong>Email:</strong> @(_complaint.Citizen?.Email ?? "—")</div>
+                        <div><strong>Phone:</strong> <a href="tel:@_complaint.Citizen?.PhoneNumber">@(_complaint.Citizen?.PhoneNumber ?? "—")</a></div>
+                        <div><strong>Ward / Address:</strong> @(_complaint.Citizen?.AddressWard ?? "—")</div>
+                    </div>
+                </div>
+
+                <div class="sw-card">
+                    <h3 style="margin:0 0 0.6rem;color:var(--nepal-blue-dark);">Assignment</h3>
+                    @if (_isAdmin)
+                    {
+                        <div class="sw-field" style="margin-bottom:0.5rem;">
+                            <label for="assign-officer">Assigned Officer</label>
+                            <select id="assign-officer" class="sw-select" @bind="_selectedOfficerId">
+                                <option value="">-- Unassigned --</option>
+                                @foreach (var o in _officers)
+                                {
+                                    <option value="@o.Id">@o.FullName (@o.Email)</option>
+                                }
+                            </select>
+                        </div>
+                        <button type="button" class="sw-btn sw-btn-outline sw-btn-sm" disabled="@_saving" @onclick="AssignAsync">Save Assignment</button>
+                    }
+                    else if (_complaint.AssignedOfficerId is null)
+                    {
+                        <p class="sw-hint" style="margin-top:0;">This case is currently unassigned.</p>
+                        <button type="button" class="sw-btn sw-btn-outline sw-btn-sm" disabled="@_saving" @onclick="ClaimAsync">Claim This Complaint</button>
+                    }
+                    else
+                    {
+                        <p style="margin:0;font-size:0.92rem;">Assigned to <strong>@(_complaint.AssignedOfficer?.FullName ?? "You")</strong></p>
+                    }
+                </div>
+
+                <div class="sw-card" style="border-top:4px solid var(--nepal-blue);">
+                    <h3 style="margin:0 0 0.35rem;color:var(--nepal-blue-dark);">Update Progress &amp; Reply</h3>
+                    <p class="sw-hint" style="margin-top:0;">Choose a preset stage or drag the slider from 0% to 100%, then write your official reply.</p>
+
+                    <div class="sw-stage-presets">
+                        @foreach (var preset in ComplaintStages.Presets)
+                        {
+                            <button type="button"
+                                    class="sw-preset-btn @(_newProgress == preset.Percent ? "selected" : "")"
+                                    @onclick="@(() => _newProgress = preset.Percent)">
+                                <div><strong>@preset.Percent%</strong></div>
+                                <div>@preset.Label</div>
+                            </button>
+                        }
+                    </div>
+
+                    <div class="sw-field">
+                        <div class="sw-between">
+                            <label for="progress-slider">Progress Slider</label>
+                            <span class="sw-badge @ComplaintStages.GetBadgeCss(_newProgress)">
+                                @_newProgress% &middot; @ComplaintStages.GetStageLabel(_newProgress)
+                            </span>
+                        </div>
+                        <input id="progress-slider"
+                               type="range"
+                               class="sw-slider-native"
+                               min="0"
+                               max="100"
+                               step="5"
+                               @bind="_newProgress"
+                               @bind:event="oninput" />
+                        <span class="sw-hint">@(ComplaintStages.Presets.LastOrDefault(p => _newProgress >= p.Percent)?.Description ?? "")</span>
+                    </div>
+
+                    <div class="sw-field">
+                        <div class="sw-between">
+                            <label for="staff-reply">Official Reply to Citizen</label>
+                            <span class="sw-hint">@(_replyBody.Length) / 3000</span>
+                        </div>
+                        <textarea id="staff-reply"
+                                  class="sw-textarea"
+                                  rows="4"
+                                  maxlength="3000"
+                                  @bind="_replyBody"
+                                  @bind:event="oninput"
+                                  placeholder="Explain what action has been taken or ask for clarification (e.g., exact landmark)..."></textarea>
+                    </div>
+
+                    <button type="button" class="sw-btn sw-btn-crimson" style="width:100%;" disabled="@_saving" @onclick="SaveUpdateAsync">
+                        @(_saving ? "Saving Update..." : "Send Reply & Update Progress")
+                    </button>
+                </div>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    private Complaint? _complaint;
+    private List<ApplicationUser> _officers = [];
+    private string _userId = "";
+    private bool _isAdmin;
+    private string _selectedOfficerId = "";
+    private int _newProgress;
+    private string _replyBody = "";
+    private string? _error;
+    private string? _success;
+    private bool _loading = true;
+    private bool _saving;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var auth = await AuthStateProvider.GetAuthenticationStateAsync();
+        _userId = auth.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
+        _isAdmin = auth.User.IsInRole(AppRoles.Admin);
+
+        if (_isAdmin)
+        {
+            try { _officers = await AdminSvc.GetAssignableOfficersAsync(); } catch { }
+        }
+
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            _complaint = await ComplaintSvc.GetComplaintDetailAsync(Id, _userId, _isAdmin, isOfficer: !_isAdmin);
+            if (_complaint is not null)
+            {
+                _newProgress = _complaint.ProgressPercent;
+                _selectedOfficerId = _complaint.AssignedOfficerId ?? "";
+            }
+            StateNotifier.NotifyUnreadChanged();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task ClaimAsync()
+    {
+        _error = null;
+        _success = null;
+        _saving = true;
+        try
+        {
+            await ComplaintSvc.ClaimComplaintAsync(Id, _userId);
+            _success = "Complaint claimed successfully.";
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task AssignAsync()
+    {
+        _error = null;
+        _success = null;
+        _saving = true;
+        try
+        {
+            await ComplaintSvc.AssignOfficerAsync(Id, _selectedOfficerId);
+            _success = "Assignment updated.";
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task SaveUpdateAsync()
+    {
+        _error = null;
+        _success = null;
+        _saving = true;
+        try
+        {
+            var role = _isAdmin ? AppRoles.Admin : AppRoles.Officer;
+            await ComplaintSvc.UpdateProgressAndReplyAsync(Id, _userId, role, _newProgress, _replyBody);
+            _replyBody = "";
+            _success = $"Update saved ({_newProgress}% — {ComplaintStages.GetStageLabel(_newProgress)}). Citizen has been notified.";
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+}

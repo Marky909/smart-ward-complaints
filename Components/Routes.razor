@@ -1,0 +1,34 @@
+<CascadingAuthenticationState>
+    <Router AppAssembly="typeof(Program).Assembly" NotFoundPage="typeof(Pages.NotFound)">
+        <Found Context="routeData">
+            <AuthorizeRouteView RouteData="routeData" DefaultLayout="typeof(Layout.MainLayout)">
+                <NotAuthorized>
+                    @if (context.User.Identity?.IsAuthenticated != true)
+                    {
+                        <div class="sw-container sw-narrow">
+                            <div class="sw-card sw-text-center">
+                                <h2>Sign in required</h2>
+                                <p class="sw-muted">Please sign in to access this page or register a new citizen account.</p>
+                                <div class="sw-actions sw-center">
+                                    <a href="/login" class="sw-btn sw-btn-primary">Sign In</a>
+                                    <a href="/register" class="sw-btn sw-btn-outline">Register as Citizen</a>
+                                </div>
+                            </div>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="sw-container sw-narrow">
+                            <div class="sw-card sw-text-center">
+                                <h2>Access Restricted</h2>
+                                <p class="sw-muted">You do not have permission to view this page.</p>
+                                <a href="/" class="sw-btn sw-btn-primary">Return Home</a>
+                            </div>
+                        </div>
+                    }
+                </NotAuthorized>
+            </AuthorizeRouteView>
+            <FocusOnNavigate RouteData="routeData" Selector="h1" />
+        </Found>
+    </Router>
+</CascadingAuthenticationState>

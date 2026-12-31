@@ -1,0 +1,286 @@
+@page "/complaints/new"
+@rendermode InteractiveServer
+@attribute [Authorize(Roles = AppRoles.Citizen)]
+@implements IDisposable
+@inject ComplaintService ComplaintSvc
+@inject IMediaStorageService MediaStorage
+@inject AuthenticationStateProvider AuthStateProvider
+@inject NavigationManager Nav
+
+<PageTitle>Register Complaint — Smart Ward</PageTitle>
+
+<div class="sw-container sw-medium">
+    <div class="sw-page-head">
+        <div>
+            <h1>Register a New Complaint</h1>
+            <p>Provide accurate details and attach photos or videos so officers can inspect and act quickly.</p>
+        </div>
+        <a href="/complaints" class="sw-btn sw-btn-outline">&larr; My Complaints</a>
+    </div>
+
+    @if (!string.IsNullOrEmpty(_error))
+    {
+        <div class="sw-alert sw-alert-error">@_error</div>
+    }
+
+    @if (!MediaStorage.IsConfigured)
+    {
+        <div class="sw-alert sw-alert-info">
+            <strong>Note:</strong> Supabase Storage secret key is not configured yet. You can submit text complaints now, or configure <code>Supabase:SecretKey</code> to enable photo/video uploads.
+        </div>
+    }
+
+    <div class="sw-card">
+        <EditForm Model="_form" OnValidSubmit="HandleSubmitAsync">
+            <DataAnnotationsValidator />
+
+            <div class="sw-field">
+                <label for="cmp-title">Complaint Title *</label>
+                <InputText id="cmp-title" class="sw-input" @bind-Value="_form.Title" maxlength="160" placeholder="e.g., Disrupted construction trench blocking main road" />
+                <ValidationMessage For="@(() => _form.Title)" class="sw-hint" style="color:var(--nepal-crimson-dark);" />
+            </div>
+
+            <div class="sw-grid sw-grid-2" style="gap:0.85rem;">
+                <div class="sw-field">
+                    <label for="cmp-cat">Category *</label>
+                    <InputSelect id="cmp-cat" class="sw-select" @bind-Value="_form.CategoryId">
+                        <option value="0">-- Select category --</option>
+                        @foreach (var cat in _categories)
+                        {
+                            <option value="@cat.Id">@cat.Name</option>
+                        }
+                    </InputSelect>
+                    <ValidationMessage For="@(() => _form.CategoryId)" class="sw-hint" style="color:var(--nepal-crimson-dark);" />
+                </div>
+
+                <div class="sw-field">
+                    <label for="cmp-urg">Urgency Level *</label>
+                    <InputSelect id="cmp-urg" class="sw-select" @bind-Value="_form.Urgency">
+                        <option value="@ComplaintUrgency.Normal">Normal — Standard civic issue</option>
+                        <option value="@ComplaintUrgency.Urgent">Urgent — Significant disruption or hazard</option>
+                        <option value="@ComplaintUrgency.Emergency">Emergency — Immediate public danger</option>
+                    </InputSelect>
+                </div>
+            </div>
+
+            @if (_form.Urgency == ComplaintUrgency.Emergency)
+            {
+                <div class="sw-alert sw-alert-error">
+                    <strong>Immediate danger?</strong> Please also call <a href="tel:100"><strong>100</strong></a> (Police), <a href="tel:101"><strong>101</strong></a> (Fire), <a href="tel:102"><strong>102</strong></a> (Ambulance), <a href="tel:1098"><strong>1098</strong></a> (Child), or <a href="tel:1145"><strong>1145</strong></a> (Women/GBV) right away.
+                </div>
+            }
+
+            <div class="sw-field">
+                <label for="cmp-loc">Location / Landmark / Ward *</label>
+                <InputText id="cmp-loc" class="sw-input" @bind-Value="_form.Location" maxlength="250" placeholder="e.g., Opposite City Health Post, Ward 10, Baneshwor" />
+                <ValidationMessage For="@(() => _form.Location)" class="sw-hint" style="color:var(--nepal-crimson-dark);" />
+            </div>
+
+            <div class="sw-field">
+                <div class="sw-between">
+                    <label for="cmp-desc">Detailed Description *</label>
+                    <span class="sw-hint">@(_form.Description.Length) / 4000</span>
+                </div>
+                <InputTextArea id="cmp-desc" class="sw-textarea" rows="5" @bind-Value="_form.Description" @bind-Value:event="oninput" maxlength="4000" placeholder="Explain what happened, when it started, who is affected, and any safety concerns..." />
+                <ValidationMessage For="@(() => _form.Description)" class="sw-hint" style="color:var(--nepal-crimson-dark);" />
+            </div>
+
+            <div class="sw-field">
+                <label>Photo / Video Evidence (Optional, up to @MediaUploadRules.MaxFilesPerComplaint files)</label>
+                <div class="sw-upload-box">
+                    <InputFile OnChange="HandleFilesSelectedAsync"
+                               multiple
+                               accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,.jpg,.jpeg,.png,.webp,.mp4,.webm"
+                               disabled="@(_submitting || _stagedFiles.Count >= MediaUploadRules.MaxFilesPerComplaint)" />
+                    <div class="sw-hint sw-mt-1">
+                        On smartphones, tap to choose from <strong>Gallery</strong> or capture with your <strong>Camera</strong>.<br />
+                        Allowed: <strong>JPG, PNG, WebP</strong> (max 5 MB each) and <strong>MP4, WebM</strong> (max 25 MB each). Selected: @_stagedFiles.Count / @MediaUploadRules.MaxFilesPerComplaint.
+                    </div>
+
+                    @if (_readingFiles)
+                    {
+                        <div class="sw-hint sw-mt-1">Preparing selected file(s)...</div>
+                    }
+
+                    @if (_stagedFiles.Count > 0)
+                    {
+                        <ul class="sw-file-list">
+                            @foreach (var sf in _stagedFiles)
+                            {
+                                <li class="sw-file-item">
+                                    <span>@(sf.IsVideo ? "Video" : "Photo"): <strong>@sf.FileName</strong> (@MediaUploadRules.FormatSize(sf.SizeBytes))</span>
+                                    <button type="button" class="sw-btn sw-btn-outline sw-btn-sm" disabled="@_submitting" @onclick="@(() => RemoveStagedFile(sf))">Remove</button>
+                                </li>
+                            }
+                        </ul>
+                    }
+                </div>
+            </div>
+
+            <div class="sw-actions sw-mt-2">
+                <button type="submit" class="sw-btn sw-btn-crimson" disabled="@(_submitting || _readingFiles)">
+                    @(_submitting ? "Submitting Complaint..." : "Submit Complaint")
+                </button>
+                <a href="/complaints" class="sw-btn sw-btn-outline">Cancel</a>
+            </div>
+        </EditForm>
+    </div>
+</div>
+
+@code {
+    private sealed class ComplaintFormModel
+    {
+        [System.ComponentModel.DataAnnotations.Required(ErrorMessage = "Please enter a clear title.")]
+        [System.ComponentModel.DataAnnotations.MaxLength(160)]
+        public string Title { get; set; } = "";
+
+        [System.ComponentModel.DataAnnotations.Range(1, int.MaxValue, ErrorMessage = "Please select a complaint category.")]
+        public int CategoryId { get; set; }
+
+        public ComplaintUrgency Urgency { get; set; } = ComplaintUrgency.Normal;
+
+        [System.ComponentModel.DataAnnotations.Required(ErrorMessage = "Please enter the location or landmark.")]
+        [System.ComponentModel.DataAnnotations.MaxLength(250)]
+        public string Location { get; set; } = "";
+
+        [System.ComponentModel.DataAnnotations.Required(ErrorMessage = "Please describe the complaint.")]
+        [System.ComponentModel.DataAnnotations.MaxLength(4000)]
+        public string Description { get; set; } = "";
+    }
+
+    private sealed class StagedUpload : IDisposable
+    {
+        public required string FileName { get; init; }
+        public required string ContentType { get; init; }
+        public required long SizeBytes { get; init; }
+        public required bool IsVideo { get; init; }
+        public required string TempPath { get; init; }
+
+        public void Dispose()
+        {
+            try { if (File.Exists(TempPath)) File.Delete(TempPath); } catch { }
+        }
+    }
+
+    private ComplaintFormModel _form = new();
+    private List<ComplaintCategory> _categories = [];
+    private List<StagedUpload> _stagedFiles = [];
+    private string? _error;
+    private bool _readingFiles;
+    private bool _submitting;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _categories = await ComplaintSvc.GetActiveCategoriesAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = $"Database connection error: {ex.Message}";
+        }
+    }
+
+    private async Task HandleFilesSelectedAsync(InputFileChangeEventArgs e)
+    {
+        _error = null;
+        var remaining = MediaUploadRules.MaxFilesPerComplaint - _stagedFiles.Count;
+        if (remaining <= 0)
+        {
+            _error = $"You can attach at most {MediaUploadRules.MaxFilesPerComplaint} files.";
+            return;
+        }
+
+        _readingFiles = true;
+        try
+        {
+            foreach (var file in e.GetMultipleFiles(remaining))
+            {
+                var (isValid, isVideo, normalizedType, error) = MediaUploadRules.ValidateWithNormalizedType(file.Name, file.ContentType, file.Size);
+                if (!isValid)
+                {
+                    _error = error;
+                    continue;
+                }
+
+                var maxBytes = isVideo ? MediaUploadRules.MaxVideoBytes : MediaUploadRules.MaxImageBytes;
+                var tempPath = Path.Combine(Path.GetTempPath(), $"sw_upload_{Guid.NewGuid():N}{Path.GetExtension(file.Name)}");
+
+                await using (var target = File.Create(tempPath))
+                await using (var source = file.OpenReadStream(maxBytes))
+                {
+                    await source.CopyToAsync(target);
+                }
+
+                _stagedFiles.Add(new StagedUpload
+                {
+                    FileName = file.Name,
+                    ContentType = normalizedType,
+                    SizeBytes = file.Size,
+                    IsVideo = isVideo,
+                    TempPath = tempPath
+                });
+            }
+        }
+        catch (Exception ex)
+        {
+            _error = $"Could not read file: {ex.Message}";
+        }
+        finally
+        {
+            _readingFiles = false;
+        }
+    }
+
+    private void RemoveStagedFile(StagedUpload file)
+    {
+        _stagedFiles.Remove(file);
+        file.Dispose();
+    }
+
+    private async Task HandleSubmitAsync()
+    {
+        _error = null;
+        _submitting = true;
+        try
+        {
+            var auth = await AuthStateProvider.GetAuthenticationStateAsync();
+            var userId = auth.User.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (string.IsNullOrEmpty(userId))
+            {
+                _error = "Your session expired. Please sign in again.";
+                return;
+            }
+
+            var uploads = _stagedFiles
+                .Select(f => new PendingUpload(f.FileName, f.ContentType, f.SizeBytes, () => File.OpenRead(f.TempPath)))
+                .ToList();
+
+            var created = await ComplaintSvc.CreateComplaintAsync(new CreateComplaintRequest(
+                userId,
+                _form.CategoryId,
+                _form.Title,
+                _form.Description,
+                _form.Location,
+                _form.Urgency,
+                uploads));
+
+            Nav.NavigateTo($"/complaints/{created.Id}");
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _submitting = false;
+        }
+    }
+
+    public void Dispose()
+    {
+        foreach (var f in _stagedFiles)
+            f.Dispose();
+        _stagedFiles.Clear();
+    }
+}

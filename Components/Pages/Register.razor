@@ -1,0 +1,68 @@
+@page "/register"
+
+<PageTitle>Citizen Registration — Smart Ward Portal</PageTitle>
+
+<div class="sw-container sw-narrow">
+    <div class="sw-card">
+        <h1 style="margin:0 0 0.25rem;color:var(--nepal-blue-dark);font-size:1.55rem;">Citizen Registration</h1>
+        <p class="sw-muted" style="margin:0 0 1.25rem;">Register once to submit complaints with photos/videos and receive official replies.</p>
+
+        @if (!string.IsNullOrWhiteSpace(Error))
+        {
+            <div class="sw-alert sw-alert-error" role="alert">@Error</div>
+        }
+
+        <form method="post" action="/auth/register">
+            <AntiforgeryToken />
+
+            <div class="sw-field">
+                <label for="reg-name">Full Name</label>
+                <input id="reg-name" name="fullName" type="text" class="sw-input" required maxlength="120" autocomplete="name" placeholder="e.g., Sita Sharma" />
+            </div>
+
+            <div class="sw-field">
+                <label for="reg-email">Email Address</label>
+                <input id="reg-email" name="email" type="email" inputmode="email" class="sw-input" required autocomplete="email" placeholder="name@example.com" />
+            </div>
+
+            <div class="sw-field">
+                <label for="reg-phone">Phone Number</label>
+                <input id="reg-phone" name="phoneNumber" type="tel" inputmode="tel" class="sw-input" required maxlength="30" autocomplete="tel" placeholder="e.g., 9841000000" />
+            </div>
+
+            <div class="sw-field">
+                <label for="reg-ward">Address / Ward</label>
+                <input id="reg-ward" name="addressWard" type="text" class="sw-input" required maxlength="200" placeholder="e.g., Kathmandu Metropolitan City, Ward 10" />
+            </div>
+
+            <div class="sw-grid sw-grid-2" style="gap:0.75rem;">
+                <div class="sw-field">
+                    <label for="reg-pw">Password</label>
+                    <div class="sw-pw-wrap">
+                        <input id="reg-pw" name="password" type="password" class="sw-input" required minlength="6" autocomplete="new-password" />
+                        <button type="button" class="sw-pw-toggle" aria-label="Show password" onclick="window.smartWard.togglePassword('reg-pw', this)">Show</button>
+                    </div>
+                    <span class="sw-hint">Min 6 chars, lowercase + number</span>
+                </div>
+                <div class="sw-field">
+                    <label for="reg-pw2">Confirm Password</label>
+                    <div class="sw-pw-wrap">
+                        <input id="reg-pw2" name="confirmPassword" type="password" class="sw-input" required minlength="6" autocomplete="new-password" />
+                        <button type="button" class="sw-pw-toggle" aria-label="Show password" onclick="window.smartWard.togglePassword('reg-pw2', this)">Show</button>
+                    </div>
+                </div>
+            </div>
+
+            <button type="submit" class="sw-btn sw-btn-crimson" style="width:100%;">Create Account &amp; Continue</button>
+        </form>
+
+        <p class="sw-muted sw-text-center sw-mt-2" style="margin-bottom:0;font-size:0.9rem;">
+            Already registered? <a href="/login"><strong>Sign in here</strong></a>
+        </p>
+    </div>
+</div>
+
+@code {
+    [SupplyParameterFromQuery(Name = "error")]
+    public string? Error { get; set; }
+}
