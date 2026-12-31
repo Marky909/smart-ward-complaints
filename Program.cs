@@ -325,10 +325,18 @@ app.MapPost("/auth/logout", async (
     return Results.Redirect("/");
 });
 
-// Safety net: if a browser ever falls back to raw HTTP POST /complaints/new before SignalR connects,
-// redirect back gracefully instead of returning HTTP 400.
-app.MapPost("/complaints/new", () => Results.Redirect("/complaints/new"))
-    .DisableAntiforgery();
+// Safety net: if a browser ever sends a raw HTTP POST /complaints/new (e.g. cached tab before SignalR attaches),
+// redirect cleanly back to GET /complaints/new before Razor routing runs (avoids HTTP 400 & AmbiguousMatchException).
+app.Use(async (ctx, next) =>
+{
+    if (HttpMethods.IsPost(ctx.Request.Method) &&
+        string.Equals(ctx.Request.Path.Value, "/complaints/new", StringComparison.OrdinalIgnoreCase))
+    {
+        ctx.Response.Redirect("/complaints/new", permanent: false);
+        return;
+    }
+    await next();
+});
 
 app.MapStaticAssets();
 app.MapRazorComponents<App>()
