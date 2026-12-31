@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.FluentUI.AspNetCore.Components;
+using Npgsql;
 using SmartWard.Components;
 using SmartWard.Data;
 using SmartWard.Models;
@@ -10,10 +11,35 @@ using SmartWard.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
+static string NormalizePostgresConnectionString(string raw)
+{
+    var trimmed = raw.Trim();
+    if (trimmed.StartsWith("postgresql://", StringComparison.OrdinalIgnoreCase) ||
+        trimmed.StartsWith("postgres://", StringComparison.OrdinalIgnoreCase))
+    {
+        var uri = new Uri(trimmed);
+        var userInfo = uri.UserInfo.Split(':', 2);
+        var csb = new NpgsqlConnectionStringBuilder
+        {
+            Host = uri.Host,
+            Port = uri.IsDefaultPort ? 5432 : uri.Port,
+            Database = uri.AbsolutePath.TrimStart('/'),
+            Username = userInfo.Length > 0 ? Uri.UnescapeDataString(userInfo[0]) : "postgres",
+            Password = userInfo.Length > 1 ? Uri.UnescapeDataString(userInfo[1]) : "",
+            SslMode = SslMode.Require
+        };
+        if (string.IsNullOrWhiteSpace(csb.Database))
+            csb.Database = "postgres";
+        return csb.ConnectionString;
+    }
+
+    return trimmed;
+}
+
 var rawConnectionString = builder.Configuration.GetConnectionString("DefaultConnection");
 var isDbConfigured = !string.IsNullOrWhiteSpace(rawConnectionString);
 var connectionString = isDbConfigured
-    ? rawConnectionString!
+    ? NormalizePostgresConnectionString(rawConnectionString!)
     : "Host=localhost;Database=smartward_unconfigured;Username=postgres;Password=unconfigured";
 if (!isDbConfigured)
 {
