@@ -129,8 +129,13 @@ public class SupabaseMediaStorageService(
 
     private void ApplyAuthHeaders(HttpRequestMessage request)
     {
-        request.Headers.Add("apikey", _options.SecretKey);
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _options.SecretKey);
+        var key = _options.SecretKey.Trim();
+        request.Headers.Add("apikey", key);
+        // Legacy JWT service_role keys require Authorization: Bearer; modern sb_secret_ keys are NOT JWTs.
+        if (!key.StartsWith("sb_secret_", StringComparison.OrdinalIgnoreCase))
+        {
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
+        }
     }
 
     private static string EncodePath(string path) =>

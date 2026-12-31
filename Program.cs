@@ -325,6 +325,11 @@ app.MapPost("/auth/logout", async (
     return Results.Redirect("/");
 });
 
+// Safety net: if a browser ever falls back to raw HTTP POST /complaints/new before SignalR connects,
+// redirect back gracefully instead of returning HTTP 400.
+app.MapPost("/complaints/new", () => Results.Redirect("/complaints/new"))
+    .DisableAntiforgery();
+
 app.MapStaticAssets();
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();

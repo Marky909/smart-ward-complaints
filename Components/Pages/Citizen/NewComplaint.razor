@@ -31,8 +31,13 @@
     }
 
     <div class="sw-card">
-        <EditForm Model="_form" OnValidSubmit="HandleSubmitAsync">
+        <EditForm EditContext="_editContext" OnSubmit="HandleSubmitAsync">
             <DataAnnotationsValidator />
+
+            @if (!_isInteractive)
+            {
+                <div class="sw-alert sw-alert-info">Connecting to portal... form controls will be ready in a moment.</div>
+            }
 
             <div class="sw-field">
                 <label for="cmp-title">Complaint Title *</label>
@@ -91,7 +96,7 @@
                     <InputFile OnChange="HandleFilesSelectedAsync"
                                multiple
                                accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,.jpg,.jpeg,.png,.webp,.mp4,.webm"
-                               disabled="@(_submitting || _stagedFiles.Count >= MediaUploadRules.MaxFilesPerComplaint)" />
+                               disabled="@(!_isInteractive || _submitting || _stagedFiles.Count >= MediaUploadRules.MaxFilesPerComplaint)" />
                     <div class="sw-hint sw-mt-1">
                         On smartphones, tap to choose from <strong>Gallery</strong> or capture with your <strong>Camera</strong>.<br />
                         Allowed: <strong>JPG, PNG, WebP</strong> (max 5 MB each) and <strong>MP4, WebM</strong> (max 25 MB each). Selected: @_stagedFiles.Count / @MediaUploadRules.MaxFilesPerComplaint.
@@ -118,8 +123,8 @@
             </div>
 
             <div class="sw-actions sw-mt-2">
-                <button type="submit" class="sw-btn sw-btn-crimson" disabled="@(_submitting || _readingFiles)">
-                    @(_submitting ? "Submitting Complaint..." : "Submit Complaint")
+                <button type="button" class="sw-btn sw-btn-crimson" disabled="@(!_isInteractive || _submitting || _readingFiles)" @onclick="HandleSubmitAsync">
+                    @(!_isInteractive ? "Connecting..." : _submitting ? "Submitting Complaint..." : "Submit Complaint")
                 </button>
                 <a href="/complaints" class="sw-btn sw-btn-outline">Cancel</a>
             </div>
@@ -163,14 +168,17 @@
     }
 
     private ComplaintFormModel _form = new();
+    private EditContext _editContext = default!;
     private List<ComplaintCategory> _categories = [];
     private List<StagedUpload> _stagedFiles = [];
     private string? _error;
+    private bool _isInteractive;
     private bool _readingFiles;
     private bool _submitting;
 
     protected override async Task OnInitializedAsync()
     {
+        _editContext = new EditContext(_form);
         try
         {
             _categories = await ComplaintSvc.GetActiveCategoriesAsync();
@@ -178,6 +186,15 @@
         catch (Exception ex)
         {
             _error = $"Database connection error: {ex.Message}";
+        }
+    }
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _isInteractive = true;
+            StateHasChanged();
         }
     }
 
@@ -240,7 +257,16 @@
 
     private async Task HandleSubmitAsync()
     {
+        if (!_isInteractive || _submitting || _readingFiles)
+            return;
+
         _error = null;
+        if (!_editContext.Validate())
+        {
+            _error = "Please check the highlighted required fields and try again.";
+            return;
+        }
+
         _submitting = true;
         try
         {
