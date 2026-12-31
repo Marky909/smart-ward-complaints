@@ -84,3 +84,6 @@ dotnet run --launch-profile http
 - **Static assets return HTTP 500 when running the compiled `.exe` directly:** Always run with `ASPNETCORE_ENVIRONMENT=Development` (or `--launch-profile http`) locally, or use `dotnet publish` for production deployments.
 - **iPhone `.heic` photos or `.mov` videos rejected:** Only `JPG/PNG/WebP` (≤ 5 MB) and `MP4/WebM` (≤ 25 MB) are accepted for cross-browser playback. On iPhone, set *Settings → Camera → Formats → Most Compatible* or pick JPG/MP4 files.
 - **`Password` validation errors during registration:** Passwords require at least 6 characters, one lowercase letter, and one digit.
+- **`EMAXCONNSESSION` (max clients reached in session mode):** `Program.cs` caps Npgsql to `MaxPoolSize=3` with 5-second idle pruning. For high concurrency, switch `Port=5432` to `Port=6543` (Transaction pooler) in `ConnectionStrings__DefaultConnection`.
+- **`28P01: password authentication failed for user "postgres"`:** Verify your current Supabase DB password in **Settings → Database**, update `ConnectionStrings__DefaultConnection` in Vercel (or local `dotnet user-secrets`), and redeploy.
+- **Persistent login cookies on Vercel:** Ensure the `DataProtectionKeys` table exists (RLS enabled, `anon`/`authenticated` revoked). `PostgresXmlRepository` creates it automatically if missing.

@@ -6,6 +6,15 @@ Designed for desktop and smartphones (**Samsung Galaxy, iPhone, Google Pixel, Xi
 
 ---
 
+## Live Deployment & Documentation
+
+- **Live Portal (Vercel):** [https://civic-desk-six.vercel.app](https://civic-desk-six.vercel.app) *(project: `civic-desk`, `container` runtime)*
+- **GitHub Repository:** [https://github.com/Marky909/smart-ward-complaints](https://github.com/Marky909/smart-ward-complaints)
+- **Tribhuvan University Project Report (`.docx`, 38 diagrams & screenshots):** [docs/report/Smart_Ward_Civic_Desk_TU_Project_Report.docx](docs/report/Smart_Ward_Civic_Desk_TU_Project_Report.docx)
+- **Report Diagrams & Screenshots:** [docs/report/images/](docs/report/images/)
+
+---
+
 ## Architecture Overview
 
 ```mermaid
@@ -101,10 +110,13 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the database ER diagram, co
 │   ├── DesignTimeDbContextFactory.cs
 │   └── Migrations/                 # InitialCreate migration & SQL script
 ├── Models/                         # ApplicationUser, Complaint, Attachment, Message, Category, Helpline
-├── Services/                       # ComplaintService, AdminService, IMediaStorageService, AppStateNotifier
+├── Services/                       # ComplaintService, AdminService, IMediaStorageService,
+│                                   # PostgresXmlRepository, AppStateNotifier
 ├── docs/
 │   ├── ARCHITECTURE.md             # ER diagram, lifecycle, security model
-│   └── SETUP.md                    # Full setup & troubleshooting guide
+│   ├── SETUP.md                    # Full setup & troubleshooting guide
+│   └── report/                     # Tribhuvan University .docx report & 38 PNG figures
+├── Dockerfile.vercel               # Multi-stage .NET 10 SDK -> aspnet:10.0 container
 └── wwwroot/                        # app.css, sw-ui.js, manifest.webmanifest
 ```
 
@@ -142,6 +154,9 @@ dotnet run --launch-profile http --urls http://0.0.0.0:5299
 - All 13 `public` tables in Supabase PostgreSQL have **Row Level Security (RLS) enabled** with `anon` and `authenticated` privileges revoked so the Supabase Data API cannot bypass ASP.NET Core authorization.
 - Complaint attachments are stored in a **private** Supabase Storage bucket (`complaint-media`) and accessed only through short-lived server-generated signed URLs after verifying complaint ownership or staff role.
 - Auth forms post to HTTP endpoints (`/auth/login`, `/auth/register`, `/auth/logout`) with explicit antiforgery validation and `IFormCollection` parsing.
+- ASP.NET Core **DataProtection keys** are persisted in Supabase PostgreSQL (`DataProtectionKeys`, RLS enabled) via `PostgresXmlRepository` so auth cookies remain valid across Vercel container restarts.
+- `Program.cs` caps Npgsql pool size (`MaxPoolSize = 3`, `5s` idle pruning) and supports both Supabase Session Pooler (`5432`) and Transaction Pooler (`6543`).
+- `SupabaseMediaStorageService` sends `apikey` for modern `sb_secret_...` keys and `Authorization: Bearer` only for legacy JWT `service_role` keys.
 
 ---
 
